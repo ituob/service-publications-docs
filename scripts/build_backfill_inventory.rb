@@ -6,14 +6,17 @@
 #
 #   ruby scripts/build_backfill_inventory.rb [--root DIR] [--out FILE]
 #
-# Class (a) is a numeric ob-issues/<n>/ directory with meta.yaml; every other number
-# is 'unresolved'. Output carries no wall-clock value, so a rerun is byte-identical.
+# Add --refs-manifest FILE --refs-sha SHA to include refs holdings and dispositions.
+# The equivalent environment variables are SERVICE_PUBLICATIONS_REFS_MANIFEST and
+# SERVICE_PUBLICATIONS_REFS_SHA. Without refs input, reproduce the legacy inventory.
 
 require 'fileutils'
 require 'optparse'
 require 'yaml'
 require_relative 'backfill/inventory'
+require_relative 'backfill/import_refs_holdings'
 
+# Build the inventory from corpus metadata and optional refs evidence.
 module BuildBackfillInventory
   OUT_PATH = 'docs/backfill/inventory.yaml'
   REFERENCE_DOC = /\AT-SP-OB\.(\d+)-/
@@ -39,22 +42,59 @@ module BuildBackfillInventory
     end.uniq.sort
   end
 
-  def build(root)
+  def dispositions(root)
+    data = YAML.safe_load_file(File.join(root, 'docs/backfill/dispositions.yaml'))
+    data.each_with_object({}) do |(key, value), result|
+      first, last = key.to_s.split('-', 2).map { |part| Integer(part, 10) }
+      (first..(last || first)).each { |number| result[number] = value }
+    end
+  end
+
+  def build(root, refs_manifest: nil, refs_sha: nil)
     held = held_issues(root).select { |n, _| n.between?(Backfill::Inventory::FIRST, Backfill::Inventory::LAST) }
-    entries = Backfill::Inventory.classify(held, reference_docs: reference_numbers(root))
-    HEADER + { 'inventory' => entries }.to_yaml
+    options = { reference_docs: reference_numbers(root) }
+    options.merge!(refs_options(root, refs_manifest, refs_sha)) if refs_manifest || refs_sha
+    entries = Backfill::Inventory.classify(held, **options)
+    header(refs_sha) + { 'inventory' => entries }.to_yaml
+  end
+
+  def refs_options(root, manifest, sha)
+    unless manifest && sha&.match?(/\A[0-9a-fA-F]{40}\z/)
+      raise ArgumentError, 'provide both a refs manifest path and a full 40-digit refs commit SHA'
+    end
+
+    { holdings: Backfill::RefsHoldings.read(manifest), dispositions: dispositions(root) }
+  end
+
+  def header(sha)
+    return HEADER unless sha
+
+    HEADER.lines.first + "# class: a = corpus, b = refs files, c = page without documents.\n" \
+                         "# service-publications-refs commit: #{sha}\n"
+  end
+
+  def parse_options(argv)
+    options = {}
+    OptionParser.new do |parser|
+      parser.on('--root DIR') { |value| options[:root] = File.expand_path(value) }
+      parser.on('--out FILE') { |value| options[:out] = value }
+      parser.on('--refs-manifest FILE') { |value| options[:refs_manifest] = value }
+      parser.on('--refs-sha SHA') { |value| options[:refs_sha] = value }
+    end.parse!(argv)
+    options
+  end
+
+  def refs_environment
+    { refs_manifest: ENV['SERVICE_PUBLICATIONS_REFS_MANIFEST'], refs_sha: ENV['SERVICE_PUBLICATIONS_REFS_SHA'] }
   end
 
   def main(argv)
-    root = File.expand_path('..', __dir__)
-    out = nil
-    OptionParser.new do |o|
-      o.on('--root DIR') { |v| root = File.expand_path(v) }
-      o.on('--out FILE') { |v| out = v }
-    end.parse!(argv)
-    path = out || File.join(root, OUT_PATH)
+    options = parse_options(argv)
+    root = options.delete(:root) || File.expand_path('..', __dir__)
+    path = options.delete(:out) || File.join(root, OUT_PATH)
+    inventory = build(root, **refs_environment.merge(options))
     FileUtils.mkdir_p(File.dirname(path))
-    File.write(path, build(root))
+    File.write(path, inventory)
   end
 end
 

@@ -49,3 +49,30 @@ RSpec.describe BuildBackfillInventory do
     expect(File.read(File.join(root, 'docs/backfill/inventory.yaml'))).to eq(first)
   end
 end
+
+RSpec.describe BuildBackfillInventory, 'with a synthetic refs manifest' do
+  let(:root) { File.expand_path('../../..', __dir__) }
+  let(:manifest) { File.expand_path('../fixtures/backfill-refs.sha256', __dir__) }
+  let(:sha) { 'f' * 40 }
+  let(:output) { described_class.build(root, refs_manifest: manifest, refs_sha: sha) }
+  let(:entries) { YAML.safe_load(output)['inventory'].to_h { |entry| [entry['number'], entry] } }
+
+  it 'records the refs commit and classifies refs files, missing issues, and corpus issues' do
+    expect(output).to include("# service-publications-refs commit: #{sha}\n")
+    expect(entries[600]).to include('class' => 'b', 'evidence' => include('ob-issues/600/synthetic.pdf'))
+    expect(entries[601]).to include('class' => 'unresolved')
+    expect(entries[669]).to include('class' => 'a', 'distribution_only' => ['ob-issues/669/synthetic.pdf'])
+  end
+
+  it 'applies recorded dispositions over the inferred classes' do
+    expect(entries[966]).to include('class' => 'c', 'evidence' => include('page with no documents'))
+    expect(entries[1248]).to include('class' => 'a', 'note' => 'dead link OAS-NC-S.pdf, otherwise complete')
+    expect(entries.values_at(*(1..566))).to all(
+      include('class' => 'unresolved', 'route' => 'not in online catalog; deeper archive')
+    )
+  end
+
+  it 'requires a commit SHA with the manifest' do
+    expect { described_class.build(root, refs_manifest: manifest) }.to raise_error(ArgumentError, /commit SHA/)
+  end
+end
