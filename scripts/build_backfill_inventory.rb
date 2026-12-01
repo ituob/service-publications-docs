@@ -8,7 +8,7 @@
 #
 # Add --refs-manifest FILE --refs-sha SHA to include refs holdings and dispositions.
 # The equivalent environment variables are SERVICE_PUBLICATIONS_REFS_MANIFEST and
-# SERVICE_PUBLICATIONS_REFS_SHA. Without refs input, reproduce the legacy inventory.
+# SERVICE_PUBLICATIONS_REFS_SHA. Otherwise use the committed refs snapshot when present.
 
 require 'fileutils'
 require 'optparse'
@@ -52,18 +52,29 @@ module BuildBackfillInventory
 
   def build(root, refs_manifest: nil, refs_sha: nil)
     held = held_issues(root).select { |n, _| n.between?(Backfill::Inventory::FIRST, Backfill::Inventory::LAST) }
-    options = { reference_docs: reference_numbers(root) }
-    options.merge!(refs_options(root, refs_manifest, refs_sha)) if refs_manifest || refs_sha
-    entries = Backfill::Inventory.classify(held, **options)
-    header(refs_sha) + { 'inventory' => entries }.to_yaml
+    holdings, sha = refs_input(root, refs_manifest, refs_sha)
+    entries = Backfill::Inventory.classify(
+      held, reference_docs: reference_numbers(root), holdings: holdings, dispositions: sha ? dispositions(root) : {}
+    )
+    header(sha) + { 'inventory' => entries }.to_yaml
   end
 
-  def refs_options(root, manifest, sha)
+  def refs_input(root, manifest, sha)
+    return explicit_refs(manifest, sha) if manifest || sha
+
+    path = File.join(root, Backfill::RefsHoldings::OUTPUT_PATH)
+    return [{}, nil] unless File.file?(path)
+
+    snapshot = JSON.parse(File.read(path))
+    [snapshot.fetch('holdings').transform_keys { |key| Integer(key, 10) }, snapshot.fetch('refs_commit')]
+  end
+
+  def explicit_refs(manifest, sha)
     unless manifest && sha&.match?(/\A[0-9a-fA-F]{40}\z/)
       raise ArgumentError, 'provide both a refs manifest path and a full 40-digit refs commit SHA'
     end
 
-    { holdings: Backfill::RefsHoldings.read(manifest), dispositions: dispositions(root) }
+    [Backfill::RefsHoldings.read(manifest), sha]
   end
 
   def header(sha)

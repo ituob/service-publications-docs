@@ -2,6 +2,8 @@
 
 require 'spec_helper'
 require 'yaml'
+require 'tmpdir'
+require 'rbconfig'
 require_relative '../../../scripts/build_backfill_inventory'
 
 RSpec.describe Backfill::Inventory do
@@ -40,7 +42,16 @@ RSpec.describe BuildBackfillInventory do
     held = [669] + (955..965).to_a + (967..1343).to_a
     expect(held.size).to eq(389)
     expect(inventory.select { |e| e['class'] == 'a' }.map { |e| e['number'] }).to eq(held)
-    expect(inventory.reject { |e| e['class'] == 'a' }.map { |e| e['class'] }.uniq).to eq(['unresolved'])
+    if File.file?(File.join(root, Backfill::RefsHoldings::OUTPUT_PATH))
+      classes = inventory.group_by { |entry| entry.fetch('class') }
+      expect(classes.fetch('b').map { |entry| entry.fetch('number') }).to eq((567..668).to_a + (670..954).to_a)
+      expect(classes.fetch('c').map { |entry| entry.fetch('number') }).to eq([966])
+      route = 'not in online catalog; deeper archive'
+      expect(inventory.first(566)).to all(include('class' => 'unresolved', 'route' => route))
+      expect(inventory[1247]).to include('note' => 'dead link OAS-NC-S.pdf, otherwise complete')
+    else
+      expect(inventory.reject { |e| e['class'] == 'a' }.map { |e| e['class'] }.uniq).to eq(['unresolved'])
+    end
   end
 
   it 'is byte-identical on a rerun and matches the committed file' do
@@ -74,5 +85,47 @@ RSpec.describe BuildBackfillInventory, 'with a synthetic refs manifest' do
 
   it 'requires a commit SHA with the manifest' do
     expect { described_class.build(root, refs_manifest: manifest) }.to raise_error(ArgumentError, /commit SHA/)
+  end
+end
+
+# Create a temporary refs checkout with a committed synthetic manifest.
+module BackfillRefsSpecFixture
+  def self.prepare_refs(refs, fixture)
+    Backfill::RefsHoldings.git(refs, 'init', '--quiet')
+    manifest = File.join(refs, 'issues.sha256')
+    FileUtils.cp(fixture, manifest)
+    Backfill::RefsHoldings.git(refs, 'add', 'issues.sha256')
+    Backfill::RefsHoldings.git(refs, '-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid',
+                               '-c', 'commit.gpgsign=false', 'commit', '--quiet', '-m', 'Synthetic manifest')
+    File.write(manifest, "dirty working tree\n")
+    Backfill::RefsHoldings.git(refs, 'rev-parse', 'HEAD').strip
+  end
+end
+
+RSpec.describe Backfill::RefsHoldings do
+  let(:root) { File.expand_path('../../..', __dir__) }
+  let(:fixture) { File.expand_path('../fixtures/backfill-refs.sha256', __dir__) }
+
+  it 'imports the committed refs manifest and reproduces the direct build from the snapshot' do
+    Dir.mktmpdir do |checkout|
+      refs = File.join(checkout, 'refs')
+      docs = File.join(checkout, 'docs')
+      snapshot = File.join(docs, described_class::OUTPUT_PATH)
+      FileUtils.mkdir_p([refs, File.dirname(snapshot)])
+      FileUtils.cp(File.join(root, 'docs/backfill/dispositions.yaml'), File.dirname(snapshot))
+      sha = BackfillRefsSpecFixture.prepare_refs(refs, fixture)
+
+      importer = File.join(root, 'scripts/backfill/import_refs_holdings.rb')
+      _, error, status = Open3.capture3(
+        { 'SERVICE_PUBLICATIONS_REFS_ROOT' => refs }, RbConfig.ruby, importer, 'issues.sha256', chdir: docs
+      )
+      expect(status.success?).to be(true), error
+      expect(JSON.parse(File.read(snapshot))).to include(
+        'refs_commit' => sha, 'holdings' => include('600' => { 'ob-issues/600/synthetic.pdf' => 'a' * 64 })
+      )
+      expect(BuildBackfillInventory.build(docs)).to eq(
+        BuildBackfillInventory.build(docs, refs_manifest: fixture, refs_sha: sha)
+      )
+    end
   end
 end
