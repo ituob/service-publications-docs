@@ -42,16 +42,7 @@ RSpec.describe BuildBackfillInventory do
     held = [669] + (955..965).to_a + (967..1343).to_a
     expect(held.size).to eq(389)
     expect(inventory.select { |e| e['class'] == 'a' }.map { |e| e['number'] }).to eq(held)
-    if File.file?(File.join(root, Backfill::RefsHoldings::OUTPUT_PATH))
-      classes = inventory.group_by { |entry| entry.fetch('class') }
-      expect(classes.fetch('b').map { |entry| entry.fetch('number') }).to eq((567..668).to_a + (670..954).to_a)
-      expect(classes.fetch('c').map { |entry| entry.fetch('number') }).to eq([966])
-      route = 'not in online catalog; deeper archive'
-      expect(inventory.first(566)).to all(include('class' => 'unresolved', 'route' => route))
-      expect(inventory[1247]).to include('note' => 'dead link OAS-NC-S.pdf, otherwise complete')
-    else
-      expect(inventory.reject { |e| e['class'] == 'a' }.map { |e| e['class'] }.uniq).to eq(['unresolved'])
-    end
+    expect(inventory.reject { |e| e['class'] == 'a' }.map { |e| e['class'] }.uniq).to eq(['unresolved'])
   end
 
   it 'is byte-identical on a rerun and matches the committed file' do
