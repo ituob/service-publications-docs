@@ -56,7 +56,12 @@ RSpec.describe BuildBackfillInventory, 'with a synthetic refs manifest' do
   let(:root) { File.expand_path('../../..', __dir__) }
   let(:manifest) { File.expand_path('../fixtures/backfill-refs.sha256', __dir__) }
   let(:sha) { 'f' * 40 }
-  let(:output) { described_class.build(root, refs_manifest: manifest, refs_sha: sha) }
+  let(:output) do
+    Dir.mktmpdir do |docs|
+      BackfillRefsSpecFixture.prepare_snapshot(docs, root, manifest, sha)
+      described_class.build(docs)
+    end
+  end
   let(:entries) { YAML.safe_load(output)['inventory'].to_h { |entry| [entry['number'], entry] } }
 
   it 'records the refs commit and classifies refs files, missing issues, and corpus issues' do
@@ -73,14 +78,18 @@ RSpec.describe BuildBackfillInventory, 'with a synthetic refs manifest' do
       include('class' => 'unresolved', 'route' => 'not in online catalog; deeper archive')
     )
   end
-
-  it 'requires a commit SHA with the manifest' do
-    expect { described_class.build(root, refs_manifest: manifest) }.to raise_error(ArgumentError, /commit SHA/)
-  end
 end
 
 # Create a temporary refs checkout with a committed synthetic manifest.
 module BackfillRefsSpecFixture
+  def self.prepare_snapshot(docs, root, manifest, sha)
+    snapshot = File.join(docs, Backfill::RefsHoldings::OUTPUT_PATH)
+    FileUtils.mkdir_p(File.dirname(snapshot))
+    FileUtils.cp(File.join(root, 'docs/backfill/dispositions.yaml'), File.dirname(snapshot))
+    File.symlink(File.join(root, 'ob-issues'), File.join(docs, 'ob-issues'))
+    File.write(snapshot, JSON.generate('refs_commit' => sha, 'holdings' => Backfill::RefsHoldings.read(manifest)))
+  end
+
   def self.prepare_refs(refs, fixture)
     Backfill::RefsHoldings.git(refs, 'init', '--quiet')
     manifest = File.join(refs, 'issues.sha256')
@@ -97,7 +106,7 @@ RSpec.describe Backfill::RefsHoldings do
   let(:root) { File.expand_path('../../..', __dir__) }
   let(:fixture) { File.expand_path('../fixtures/backfill-refs.sha256', __dir__) }
 
-  it 'imports the committed refs manifest and reproduces the direct build from the snapshot' do
+  it 'imports the committed refs manifest and builds classified entries from the snapshot' do
     Dir.mktmpdir do |checkout|
       refs = File.join(checkout, 'refs')
       docs = File.join(checkout, 'docs')
@@ -114,9 +123,11 @@ RSpec.describe Backfill::RefsHoldings do
       expect(JSON.parse(File.read(snapshot))).to include(
         'refs_commit' => sha, 'holdings' => include('600' => { 'ob-issues/600/synthetic.pdf' => 'a' * 64 })
       )
-      expect(BuildBackfillInventory.build(docs)).to eq(
-        BuildBackfillInventory.build(docs, refs_manifest: fixture, refs_sha: sha)
-      )
+      output = BuildBackfillInventory.build(docs)
+      expect(output).to include("# service-publications-refs commit: #{sha}\n")
+      entries = YAML.safe_load(output)['inventory'].to_h { |entry| [entry['number'], entry] }
+      expect(entries[600]).to include('class' => 'b', 'evidence' => include('ob-issues/600/synthetic.pdf'))
+      expect(entries[966]).to include('class' => 'c', 'evidence' => include('page with no documents'))
     end
   end
 end

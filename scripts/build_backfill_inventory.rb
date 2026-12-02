@@ -6,9 +6,7 @@
 #
 #   ruby scripts/build_backfill_inventory.rb [--root DIR] [--out FILE]
 #
-# Add --refs-manifest FILE --refs-sha SHA to include refs holdings and dispositions.
-# The equivalent environment variables are SERVICE_PUBLICATIONS_REFS_MANIFEST and
-# SERVICE_PUBLICATIONS_REFS_SHA. Otherwise use the committed refs snapshot when present.
+# Uses the committed refs holdings snapshot when present.
 
 require 'fileutils'
 require 'optparse'
@@ -50,31 +48,21 @@ module BuildBackfillInventory
     end
   end
 
-  def build(root, refs_manifest: nil, refs_sha: nil)
+  def build(root)
     held = held_issues(root).select { |n, _| n.between?(Backfill::Inventory::FIRST, Backfill::Inventory::LAST) }
-    holdings, sha = refs_input(root, refs_manifest, refs_sha)
+    holdings, sha = refs_input(root)
     entries = Backfill::Inventory.classify(
       held, reference_docs: reference_numbers(root), holdings: holdings, dispositions: sha ? dispositions(root) : {}
     )
     header(sha) + { 'inventory' => entries }.to_yaml
   end
 
-  def refs_input(root, manifest, sha)
-    return explicit_refs(manifest, sha) if manifest || sha
-
+  def refs_input(root)
     path = File.join(root, Backfill::RefsHoldings::OUTPUT_PATH)
     return [{}, nil] unless File.file?(path)
 
     snapshot = JSON.parse(File.read(path))
     [snapshot.fetch('holdings').transform_keys { |key| Integer(key, 10) }, snapshot.fetch('refs_commit')]
-  end
-
-  def explicit_refs(manifest, sha)
-    unless manifest && sha&.match?(/\A[0-9a-fA-F]{40}\z/)
-      raise ArgumentError, 'provide both a refs manifest path and a full 40-digit refs commit SHA'
-    end
-
-    [Backfill::RefsHoldings.read(manifest), sha]
   end
 
   def header(sha)
@@ -89,21 +77,15 @@ module BuildBackfillInventory
     OptionParser.new do |parser|
       parser.on('--root DIR') { |value| options[:root] = File.expand_path(value) }
       parser.on('--out FILE') { |value| options[:out] = value }
-      parser.on('--refs-manifest FILE') { |value| options[:refs_manifest] = value }
-      parser.on('--refs-sha SHA') { |value| options[:refs_sha] = value }
     end.parse!(argv)
     options
-  end
-
-  def refs_environment
-    { refs_manifest: ENV['SERVICE_PUBLICATIONS_REFS_MANIFEST'], refs_sha: ENV['SERVICE_PUBLICATIONS_REFS_SHA'] }
   end
 
   def main(argv)
     options = parse_options(argv)
     root = options.delete(:root) || File.expand_path('..', __dir__)
     path = options.delete(:out) || File.join(root, OUT_PATH)
-    inventory = build(root, **refs_environment.merge(options))
+    inventory = build(root)
     FileUtils.mkdir_p(File.dirname(path))
     File.write(path, inventory)
   end
