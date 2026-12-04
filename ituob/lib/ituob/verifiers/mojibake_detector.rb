@@ -50,6 +50,11 @@ module Ituob
       end
 
       def scan_string(value, path, errors)
+        unless value.encoding == Encoding::UTF_8
+          errors << "#{path}: expected UTF-8, got #{value.encoding.name}"
+          return
+        end
+
         unless value.valid_encoding?
           errors << "#{path}: invalid #{value.encoding.name}"
           return

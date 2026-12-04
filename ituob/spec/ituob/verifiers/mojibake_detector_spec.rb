@@ -55,3 +55,34 @@ RSpec.describe Ituob::Verifiers::MojibakeDetector, 'invalid UTF-8' do
     )
   end
 end
+
+RSpec.describe Ituob::Verifiers::MojibakeDetector, 'non-UTF-8 input' do
+  [
+    "caf\xC3\xA9".b,
+    "caf\xE9".dup.force_encoding(Encoding::Windows_1252),
+    'café'.encode(Encoding::UTF_16LE),
+    'plain text'.encode(Encoding::US_ASCII)
+  ].each do |text|
+    it "reports #{text.encoding.name} values and continues checking the patch" do
+      original = text.dup
+      result = described_class.new(patch: { 'data' => [text, 'Optusâ€™'] }).verify
+
+      expect(result).not_to be_passed
+      expect(result.errors).to contain_exactly(
+        "$[\"data\"][0]: expected UTF-8, got #{text.encoding.name}",
+        "$[\"data\"][1]: possible mojibake #{'â€™'.dump}"
+      )
+      expect(text.bytes).to eq(original.bytes)
+      expect(text.encoding).to eq(original.encoding)
+    end
+
+    it "reports #{text.encoding.name} keys and still checks their values" do
+      result = described_class.new(patch: { text => 'Optusâ€™' }).verify
+
+      expect(result.errors).to contain_exactly(
+        "$ (key): expected UTF-8, got #{text.encoding.name}",
+        "$[#{text.inspect}]: possible mojibake #{'â€™'.dump}"
+      )
+    end
+  end
+end

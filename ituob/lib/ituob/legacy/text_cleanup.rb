@@ -2,7 +2,7 @@
 
 module Ituob
   module Legacy
-    # Clean decoded WinWord 2.0 text. Preserve NBSP in prose under policy G5.
+    # Clean decoded UTF-8 WinWord 2.0 text. Preserve NBSP in prose under policy G5.
     module TextCleanup
       # Word stores Symbol bytes at U+F000 + byte. Keep this list limited to
       # known glyphs because other fonts also use that private-use range.
@@ -29,6 +29,10 @@ module Ituob
       LEGACY_CHARACTERS = Regexp.union(REPLACEMENTS.keys).freeze
 
       def self.clean(text)
+        unless text.encoding == Encoding::UTF_8 && text.valid_encoding?
+          raise ArgumentError, "expected valid UTF-8 text, got #{text.encoding.name}"
+        end
+
         text.gsub(LEGACY_CHARACTERS, REPLACEMENTS)
       end
     end

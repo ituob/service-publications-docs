@@ -34,3 +34,22 @@ RSpec.describe Ituob::Legacy::TextCleanup do
     expect(described_class.clean(text)).to eq(text)
   end
 end
+
+RSpec.describe Ituob::Legacy::TextCleanup, 'invalid or non-UTF-8 input' do
+  [
+    "caf\xC3\xA9".b,
+    "caf\xE9".dup.force_encoding(Encoding::Windows_1252),
+    'café'.encode(Encoding::UTF_16LE),
+    'plain text'.encode(Encoding::US_ASCII),
+    "a\xFF"
+  ].each do |text|
+    it "clearly rejects #{text.encoding.name} input #{text.dump}" do
+      original = text.dup
+
+      expect { described_class.clean(text) }
+        .to raise_error(ArgumentError, "expected valid UTF-8 text, got #{text.encoding.name}")
+      expect(text.bytes).to eq(original.bytes)
+      expect(text.encoding).to eq(original.encoding)
+    end
+  end
+end
