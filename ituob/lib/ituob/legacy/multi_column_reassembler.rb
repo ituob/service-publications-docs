@@ -3,7 +3,7 @@
 module Ituob
   module Legacy
     # Buffer the physical rows of a repeated E.118 header by printed column group.
-    class MultiColumnReassembler
+    class MultiColumnReassembler # rubocop:disable Metrics/ClassLength
       attr_reader :header
 
       def self.detect(line, required, identifier)
@@ -56,15 +56,16 @@ module Ituob
         @groups = Array.new(group_count) { [] }
         @separator = separator
         @starts = starts
+        @group_starts = starts.each_slice(header.size).map(&:first)
         @identifier = identifier
       end
 
-      def append(line)
+      def append(line, row:)
         cells = row_fields(line)
-        return false unless cells
+        return unless cells || row
+        raise ArgumentError, "Cannot place row in multi-column e118: #{line.inspect}" unless cells
 
         cells.each_slice(header.size).with_index { |group, index| append_group(group, index) }
-        true
       end
 
       def each_row(&block)
@@ -85,7 +86,7 @@ module Ituob
       end
 
       def row_fields(line)
-        return fixed_fields(line) unless @separator
+        return spaced_records(line) || fixed_fields(line) unless @separator
         return unless delimited_row?(line)
 
         fields = self.class.delimited_fields(line, @separator).map(&:strip)
@@ -106,6 +107,33 @@ module Ituob
         end)
       end
 
+      # A complete record can shift within its group or extend past its last
+      # column. Use the first field's position to place it and the gaps to split it.
+      def spaced_records(line)
+        fields, offsets = self.class.header_fields(line, nil)
+        records = fields.each_slice(header.size).to_a
+        return unless records.all? { |record| complete_record?(record) }
+
+        place_records(records, offsets.each_slice(header.size).map(&:first))
+      end
+
+      def place_records(records, offsets)
+        slots = offsets.map { |offset| group_index(offset) }
+        return unless slots.uniq == slots
+
+        groups = Array.new(@groups.size) { Array.new(header.size, '') }
+        slots.zip(records).each { |slot, record| groups[slot] = record }
+        groups.flatten
+      end
+
+      def complete_record?(record)
+        record.size == header.size && @identifier.match?(record.fetch(iin_index))
+      end
+
+      def group_index(offset)
+        @group_starts.rindex { |start| start <= offset } || 0
+      end
+
       def fixed_fields(line)
         fields = @starts.zip(@starts.drop(1)).map do |start, finish|
           line[start...finish].to_s.strip
@@ -117,7 +145,7 @@ module Ituob
 
       def fixed_continuation?(line, fields)
         offset = line.index(/\S/)
-        return false unless offset&.positive? && @starts.include?(offset)
+        return false unless offset && offset > @starts.first
 
         country_index = header.index(:country)
         fields.each_slice(header.size).all? do |group|

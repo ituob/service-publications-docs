@@ -31,6 +31,36 @@ RSpec.describe Ituob::Legacy::MultiColumnReassembler do # rubocop:disable Metric
     expect([table.action, table.position]).to eq(['LIR', 'P 3'])
   end
 
+  let(:fixed_width_header) { 'Country     Issuer name       IIN         Country     Issuer name       IIN' }
+  let(:fixed_width_row) { 'Aland       Alpha Telecom     89 99 01    Cland       Cedar Telecom     89 99 03' }
+
+  [
+    ['Bland       Birch Telecom    89 99 02', 'Birch Telecom'],
+    ['Bland       Birch Telecommunications  89 99 02', 'Birch Telecommunications']
+  ].each do |row, issuer|
+    it "preserves order when #{issuer}'s IIN starts away from the header offset" do
+      text = ['P 3 LIR', fixed_width_header, fixed_width_row, row].join("\n")
+      table, = read_tables(text, 567)
+
+      expect(issuer_pairs(table)).to eq([
+                                          ['89 99 01', 'Alpha Telecom'],
+                                          ['89 99 02', issuer],
+                                          ['89 99 03', 'Cedar Telecom']
+                                        ])
+    end
+  end
+
+  it 'keeps a continuation indented one space past the issuer column start' do
+    continuation = "#{' ' * 13}North Office"
+    text = ['P 3 LIR', fixed_width_header, fixed_width_row, continuation].join("\n")
+    table, = read_tables(text, 567)
+
+    expect(issuer_pairs(table)).to eq([
+                                        ['89 99 01', "Alpha Telecom\nNorth Office"],
+                                        ['89 99 03', 'Cedar Telecom']
+                                      ])
+  end
+
   it 'reads three groups in order when the middle group ends first' do
     tables = read_tables(<<~TEXT, 707)
       P 4 LIR

@@ -91,10 +91,17 @@ module Ituob
         cells = split_cells(line)
         register, header = identify_header(cells)
         return begin_table(register, header) if register
-        return if @reassembler&.append(raw_line)
+
+        return consume_columns(raw_line, line, row_line?(line, cells)) if @reassembler
         return append_row(cells) if row_line?(line, cells)
 
         record_heading(line)
+      end
+
+      def consume_columns(raw_line, line, row)
+        return if !row && record_heading(line)
+
+        @reassembler.append(raw_line, row: row)
       end
 
       def repeated_e118_header(line)
@@ -129,6 +136,7 @@ module Ituob
         @table = nil
         @action_heading = action if action
         @position = line[POSITION] || @position
+        true
       end
 
       def append_row(cells)
