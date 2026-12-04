@@ -15,6 +15,7 @@ module Ituob
     autoload :LocalizationAuditor, 'ituob/verifiers/localization_auditor'
     autoload :DatasetSnapshotVerifier, 'ituob/verifiers/dataset_snapshot_verifier'
     autoload :CharExplodedDetector, 'ituob/verifiers/char_exploded_detector'
+    autoload :MojibakeDetector, 'ituob/verifiers/mojibake_detector'
     autoload :ChangeSchemaVerifier, 'ituob/verifiers/change_schema_verifier'
     autoload :CatalogIntegrityVerifier, 'ituob/verifiers/catalog_integrity_verifier'
     autoload :SnapshotIntegrityVerifier, 'ituob/verifiers/snapshot_integrity_verifier'
