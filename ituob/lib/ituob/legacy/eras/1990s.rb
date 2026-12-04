@@ -26,5 +26,7 @@ Ituob::Legacy::TableLayout.register(
     }
   },
   required: { e118: %i[country company iin], ispc: %i[ispc name operator] },
+  # Estimated until c6 assesses the source layouts; the card's example is one country spanning several operator rows.
+  spanning: { e118: %i[country] },
   legend: /\A(?:[A-Z]{2,5}\s*:|Codes de points|C[oó]digos de puntos|[_-]{3,}\z|\*)/i
 )
