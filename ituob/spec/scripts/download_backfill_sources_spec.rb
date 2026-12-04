@@ -129,6 +129,32 @@ RSpec.describe Backfill::Downloader do
     expect(Dir.glob(File.join(staging, '**', '*.tmp'), File::FNM_DOTMATCH)).to be_empty
   end
 
+  it 'can refetch an original after interruption while saving its manifest row' do
+    expect(client).to receive(:get).with(url).twice.and_return(response)
+    interrupted = downloader
+    allow(interrupted).to receive(:save_manifest).and_raise(Interrupt)
+    expect { interrupted.download_all([entry]) }.to raise_error(Interrupt)
+
+    expect { downloader.download_all([entry]) }.not_to raise_error
+    expect(File.binread(path)).to eq(body)
+    expect(JSON.parse(File.read(manifest)).fetch(url)['sha256']).to eq(Digest::SHA256.hexdigest(body))
+  end
+
+  it 'records a bad resolved URL and downloads the next entry' do
+    bad_url = 'https://www.itu.int/y.pdf'
+    bad_entry = entry.merge('number' => 601, 'source_url' => bad_url)
+    expect(client).to receive(:get).with(url).once.and_return(response)
+
+    downloader.download_all([bad_entry, entry])
+
+    rows = JSON.parse(File.read(manifest))
+    expect(rows.fetch(bad_url)).to eq(
+      'number' => 601, 'url' => bad_url, 'error' => "invalid resolved file URL: #{bad_url}"
+    )
+    expect(rows.fetch(url)['sha256']).to eq(Digest::SHA256.hexdigest(body))
+    expect(File.binread(path)).to eq(body)
+  end
+
   it 'uses the staging override and persists the manifest at the repository root' do
     inventory = File.join(dir, DownloadBackfillSources::INVENTORY)
     FileUtils.mkdir_p(File.dirname(inventory))

@@ -14,6 +14,7 @@ module Backfill
     Response = Struct.new(:status, :body, :content_type)
     class ChecksumMismatch < StandardError; end
     class NetworkDown < StandardError; end
+    class InvalidSourceURL < ArgumentError; end
 
     # HTTP adapter; tests supply a client without making network requests.
     class HttpClient
@@ -50,10 +51,7 @@ module Backfill
     end
 
     def download_all(entries)
-      acquisition_list(entries).each do |entry|
-        acquire(entry)
-        save_manifest
-      end
+      acquisition_list(entries).each { |entry| acquire(entry) }
       @manifest
     end
 
@@ -82,10 +80,10 @@ module Backfill
 
     def relative_destination(entry)
       uri = URI(entry.fetch('source_url'))
-      name = File.basename(uri.path)
+      name = File.basename(uri.path.to_s)
       match = name.match(/\AT-SP-OB\.(\d+)-(\d{4})-[\w.-]+\.(?:docx?|pdf)\z/i)
-      unless %w[http https].include?(uri.scheme) && match && match[1].to_i == entry.fetch('number')
-        raise ArgumentError, "invalid resolved file URL: #{uri}"
+      unless %w[http https].include?(uri.scheme) && uri.host && match && match[1].to_i == entry.fetch('number')
+        raise InvalidSourceURL, "invalid resolved file URL: #{uri}"
       end
 
       File.join("#{match[2].to_i / 10 * 10}s", name)
@@ -93,27 +91,37 @@ module Backfill
 
     def acquire(entry)
       url = entry.fetch('source_url')
+      row = entry.slice('number').merge('url' => url)
       relative_path = relative_destination(entry)
       path = staged_path(relative_path)
       raise ChecksumMismatch, "existing file has no matching manifest checksum: #{path}" if File.exist?(path)
 
-      row = entry.slice('number').merge('url' => url)
       response = fetch(url)
-      if response.status != 200 || response.content_type.to_s.include?('html')
-        @manifest[url] = row.merge('error' => "HTTP #{response.status}: #{response.content_type}")
-        return
-      end
-
-      atomic_write(path, response.body)
-      @manifest[url] = row.merge('class' => entry.fetch('class'), 'path' => relative_path,
-                                 'sha256' => Digest::SHA256.file(path).hexdigest,
-                                 'bytes' => File.size(path), 'fetched_at' => @clock.call.iso8601)
+    rescue InvalidSourceURL, URI::InvalidURIError => e
+      record_error(row, e.message)
     rescue IOError, SystemCallError, Timeout::Error, SocketError => e
-      @manifest[url] = row.merge('error' => "#{e.class}: #{e.message}")
+      record_error(row, "#{e.class}: #{e.message}")
     rescue NetworkDown => e
-      @manifest[url] = row.merge('error' => e.message)
-      save_manifest
+      record_error(row, e.message)
       raise
+    else
+      if response.status == 200 && !response.content_type.to_s.include?('html')
+        publish(row.merge('class' => entry.fetch('class'), 'path' => relative_path), response.body)
+      else
+        record_error(row, "HTTP #{response.status}: #{response.content_type}")
+      end
+    end
+
+    def record_error(row, message)
+      @manifest[row.fetch('url')] = row.merge('error' => message)
+      save_manifest
+    end
+
+    def publish(row, body)
+      @manifest[row.fetch('url')] = row.merge('sha256' => Digest::SHA256.hexdigest(body),
+                                              'bytes' => body.bytesize, 'fetched_at' => @clock.call.iso8601)
+      # A missing file with a manifest row is safe to refetch after interruption.
+      atomic_write(staged_path(row.fetch('path')), body) { save_manifest }
     end
 
     def fetch(url)
@@ -151,6 +159,7 @@ module Backfill
         file.binmode
         file.write(data)
         file.close
+        yield if block_given?
         File.rename(file.path, path)
       end
     end
