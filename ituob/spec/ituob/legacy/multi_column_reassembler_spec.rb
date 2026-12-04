@@ -61,6 +61,31 @@ RSpec.describe Ituob::Legacy::MultiColumnReassembler do # rubocop:disable Metric
                                       ])
   end
 
+  [
+    'Aland       Alpha Telecommunications 89 99 01    Cland       Cedar             89 99 03',
+    "#{' ' * 42}Dland       Delta Telecommunications 89 99 04"
+  ].each_with_index do |row, index|
+    it "rejects a single-space IIN that runs across fixed fields in group #{index + 1}" do
+      text = ['P 3 LIR', fixed_width_header, fixed_width_row, row].join("\n")
+
+      expect { read_tables(text, 567) }.to raise_error(ArgumentError, /cannot place row/i)
+    end
+  end
+
+  [40, 41].each do |indent|
+    it "keeps a second-group record with #{indent} spaces of indentation in the second group" do
+      row = "#{' ' * indent}Dland      Delta Telecom     89 99 04"
+      text = ['P 3 LIR', fixed_width_header, fixed_width_row, row].join("\n")
+      table, = read_tables(text, 567)
+
+      expect(issuer_pairs(table)).to eq([
+                                          ['89 99 01', 'Alpha Telecom'],
+                                          ['89 99 03', 'Cedar Telecom'],
+                                          ['89 99 04', 'Delta Telecom']
+                                        ])
+    end
+  end
+
   it 'reads three groups in order when the middle group ends first' do
     tables = read_tables(<<~TEXT, 707)
       P 4 LIR

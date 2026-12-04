@@ -4,6 +4,8 @@ module Ituob
   module Legacy
     # Buffer the physical rows of a repeated E.118 header by printed column group.
     class MultiColumnReassembler # rubocop:disable Metrics/ClassLength
+      GROUP_START_TOLERANCE = 2
+
       attr_reader :header
 
       def self.detect(line, required, identifier)
@@ -131,16 +133,25 @@ module Ituob
       end
 
       def group_index(offset)
-        @group_starts.rindex { |start| start <= offset } || 0
+        @group_starts.rindex { |start| start <= offset + GROUP_START_TOLERANCE } || 0
       end
 
       def fixed_fields(line)
         fields = @starts.zip(@starts.drop(1)).map do |start, finish|
           line[start...finish].to_s.strip
         end
-        return fields if fields.each_slice(header.size).any? { |group| @identifier.match?(group.fetch(iin_index)) }
+        return validate_fixed_record(line, fields) if line.match?(/\b89[[:space:]]+\d/)
 
         fields if fixed_continuation?(line, fields)
+      end
+
+      def validate_fixed_record(line, fields)
+        identifiers = fields.each_slice(header.size).map { |group| group.fetch(iin_index) }.reject(&:empty?)
+        if identifiers.empty? || identifiers.any? { |iin| !@identifier.match?(iin) }
+          raise ArgumentError, "Cannot place row in multi-column e118: #{line.inspect}"
+        end
+
+        fields
       end
 
       def fixed_continuation?(line, fields)
