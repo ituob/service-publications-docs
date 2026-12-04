@@ -64,6 +64,7 @@ module Ituob
 
   # Readers for DOCX/DOC/PDF source documents.
   autoload :SourceDocuments, 'ituob/source_documents'
+  autoload :Legacy, 'ituob/legacy'
 
   # Report generation (YAML/HTML summaries).
   autoload :Reporting, 'ituob/reporting'

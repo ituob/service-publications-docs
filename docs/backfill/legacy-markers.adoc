@@ -1,0 +1,36 @@
+= Legacy action markers
+
+The catalogue covers the 1990s profile (issues 567–706) and the 2000s
+profile (issues 707–954). A trailing `*` maps to the same action as the
+plain marker.
+
+Pass `:nineties` or `:noughties` as the era to
+`Ituob::Legacy::ActionMarkers.resolve`. An unsupported era raises
+`ArgumentError`.
+
+[cols="1,1,1,3",options="header"]
+|===
+|Marker |1990s |2000s |Source
+
+|`ADD` |`ADD` |`ADD` |modern vocabulary; same token
+|`SUP` |`SUP` |`SUP` |modern vocabulary; same token
+|`REP` |`REP` |`REP` |modern vocabulary; same token
+|`LIR` |`LIR` |`LIR` |modern vocabulary; same token
+|`MOD` |`MOD` |`MOD` |modern vocabulary; same token
+|`DEL` |`DEL` |`DEL` |modern vocabulary; same token
+|===
+
+== Seen, not yet assessed
+
+`ADD-x`, `ADDED`, `ADD/SUP`, `ADD1` and `ADD)` each have the same
+disposition: harness candidate (feasibility.adoc:55-57); meaning not assessed;
+recorded as a finding.
+
+Legend phrases and other uncatalogued markers also produce findings with the
+raw text, issue number, era and reason.
+
+== Unrepresentable conventions
+
+None recorded yet; c6 has not assessed any decade.
+
+c6 adds rows here and in the corresponding era constant when it assesses a decade.
