@@ -5,10 +5,37 @@ require 'ituob/legacy'
 module Ituob
   module Legacy
     # Identify legacy tables by their printed headers and issue range.
-    class TableLayout
+    class TableLayout # rubocop:disable Metrics/ClassLength
       Profile = Struct.new(:issues, :headers, :required, :legend)
-      Table = Struct.new(:register, :header, :rows, :action, :position, :country, keyword_init: true)
-      ACTION = /\b(?:ADD|LIR|SUP|REP|MOD|DEL)\b/
+      Table = Struct.new(:register, :header, :rows, :action, :position, :country, keyword_init: true) do
+        def append(cells)
+          unless cells.size == header.size
+            raise ArgumentError, "Wrong number of cells for #{register}: #{cells.inspect}"
+          end
+
+          key = register == :e118 ? :iin : :ispc
+          cells.fetch(header.index(key)).empty? ? append_continuation(cells) : rows << cells
+        end
+
+        private
+
+        def append_continuation(cells)
+          raise ArgumentError, "Row without an identifier for #{register}: #{cells.inspect}" unless continuation?(cells)
+
+          rows[-1] = rows.last.zip(cells).map { |parts| parts.reject(&:empty?).join("\n") }
+        end
+
+        def continuation?(cells)
+          register == :e118 && rows.any? && cells.fetch(header.index(:country)).empty?
+        end
+      end
+      ACTION = /(?:ADD|LIR|SUP|REP|MOD|DEL)/
+      ACTION_SUFFIX = /(?:\A|[[:space:]])(?<action>#{ACTION})\z/
+      ACTION_PREFIX = /\A(?<action>#{ACTION})(?=[[:space:]])/
+      IDENTIFIERS = {
+        iin: /\A89[[:space:]]+\d/,
+        ispc: /\A\d-\d{3}-\d\z/
+      }.freeze
       POSITION = /\b(?:P\s*\d+(?:\s*[-–]\s*\d+)?|List\s+No\.?\s*\d+)\b/i
 
       @profiles = []
@@ -33,8 +60,13 @@ module Ituob
       end
 
       def read(document)
+        unless Array(document.tables).empty?
+          raise ArgumentError,
+                'Structured tables are unsupported because paragraph and table heading order is unavailable'
+        end
+
         @tables = []
-        @heading = []
+        @action_heading = nil
         @position = nil
         @table = nil
         document.paragraphs.each { |paragraph| paragraph.each_line { |line| consume(line.strip) } }
@@ -49,35 +81,34 @@ module Ituob
         cells = split_cells(line)
         register, header = identify_header(cells)
         return begin_table(register, header) if register
-        return record_heading(line) if heading_line?(line, cells)
+        return append_row(cells) if row_line?(line, cells)
 
-        append_row(cells)
+        record_heading(line)
       end
 
       def ignored_line?(line)
         line.empty? || line.start_with?('#') || line.match?(@profile.legend)
       end
 
-      def heading_line?(line, cells)
-        return false if line.start_with?('|')
+      def row_line?(line, cells)
+        return true if line.start_with?('|')
 
-        cells.size == 1 || line.match?(/\A(?:P\s*\d|List\s+No\.?\s*\d)/i)
+        cells.size > 1 && cells.any? { |cell| IDENTIFIERS.values.any? { |pattern| pattern.match?(cell) } }
       end
 
       def record_heading(line)
+        action = ACTION_SUFFIX.match(line) || ACTION_PREFIX.match(line)
+        return unless action || line.match?(/\A#{POSITION}/)
+
         @table = nil
-        @heading << line
+        @action_heading = action if action
         @position = line[POSITION] || @position
       end
 
       def append_row(cells)
         raise ArgumentError, "Row without a table header: #{cells.inspect}" unless @table
 
-        unless cells.size == @table.header.size
-          raise ArgumentError, "Wrong number of cells for #{@table.register}: #{cells.inspect}"
-        end
-
-        @table.rows << cells
+        @table.append(cells)
       end
 
       def split_cells(line)
@@ -106,12 +137,12 @@ module Ituob
       end
 
       def begin_table(register, header)
-        action_line = @heading.reverse.find { |line| line.match?(ACTION) }.to_s
+        action = @action_heading
+        country = [action&.pre_match, action&.post_match].join.sub(POSITION, '').strip
         @table = Table.new(register: register, header: header, rows: [],
-                           action: action_line[ACTION], position: @position,
-                           country: action_line.sub(ACTION, '').sub(POSITION, '').strip)
+                           action: action && action[:action], position: @position, country: country)
         @tables << @table
-        @heading.clear
+        @action_heading = nil
       end
 
       Dir.glob(File.join(__dir__, 'eras', '*.rb')).sort.each do |path|
