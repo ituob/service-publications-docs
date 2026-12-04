@@ -19,11 +19,12 @@ module Ituob
       private_class_method :misread_bytes
 
       continuation = misread_bytes(0x80..0xBF)
-      # An accented capital followed by NBSP is valid prose. Require
-      # another kind of continuation for a two-byte match.
+      # Allow accented capitals before NBSP in prose, except for Â and Ã:
+      # those pairs are common misreads of NBSP and à, respectively.
       non_nbsp_continuation = misread_bytes((0x80..0xBF).to_a - [0xA0])
       MOJIBAKE = Regexp.union(
         /[\u0080-\u009F\uFFFD]/,
+        /[ÂÃ]\u00A0/,
         /#{misread_bytes(0xC2..0xDF)}#{non_nbsp_continuation}/,
         /#{misread_bytes(0xE0..0xEF)}#{continuation}{2}/,
         /#{misread_bytes(0xF0..0xF4)}#{continuation}{3}/

@@ -34,6 +34,14 @@ RSpec.describe Ituob::Verifiers::MojibakeDetector, 'NBSP in patch text' do
     end
   end
 
+  { 'NBSP' => "Â\u00A0", 'à' => "Ã\u00A0" }.each do |original, misread|
+    it "reports a misread #{original}" do
+      result = described_class.new(patch: misread).verify
+
+      expect(result.errors).to contain_exactly("$: possible mojibake #{misread.dump}")
+    end
+  end
+
   it 'still detects a misread accent and a longer sequence containing NBSP' do
     result = described_class.new(patch: "cafÃ© â€\u00A0").verify
 
