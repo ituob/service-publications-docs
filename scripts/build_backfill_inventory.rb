@@ -6,14 +6,15 @@
 #
 #   ruby scripts/build_backfill_inventory.rb [--root DIR] [--out FILE]
 #
-# Class (a) is a numeric ob-issues/<n>/ directory with meta.yaml; every other number
-# is 'unresolved'. Output carries no wall-clock value, so a rerun is byte-identical.
+# Uses the committed refs holdings snapshot when present.
 
 require 'fileutils'
 require 'optparse'
 require 'yaml'
 require_relative 'backfill/inventory'
+require_relative 'backfill/import_refs_holdings'
 
+# Build the inventory from corpus metadata and optional refs evidence.
 module BuildBackfillInventory
   OUT_PATH = 'docs/backfill/inventory.yaml'
   REFERENCE_DOC = /\AT-SP-OB\.(\d+)-/
@@ -39,22 +40,54 @@ module BuildBackfillInventory
     end.uniq.sort
   end
 
+  def dispositions(root)
+    data = YAML.safe_load_file(File.join(root, 'docs/backfill/dispositions.yaml'))
+    data.each_with_object({}) do |(key, value), result|
+      first, last = key.to_s.split('-', 2).map { |part| Integer(part, 10) }
+      (first..(last || first)).each { |number| result[number] = value }
+    end
+  end
+
   def build(root)
     held = held_issues(root).select { |n, _| n.between?(Backfill::Inventory::FIRST, Backfill::Inventory::LAST) }
-    entries = Backfill::Inventory.classify(held, reference_docs: reference_numbers(root))
-    HEADER + { 'inventory' => entries }.to_yaml
+    holdings, sha = refs_input(root)
+    entries = Backfill::Inventory.classify(
+      held, reference_docs: reference_numbers(root), holdings: holdings, dispositions: sha ? dispositions(root) : {}
+    )
+    header(sha) + { 'inventory' => entries }.to_yaml
+  end
+
+  def refs_input(root)
+    path = File.join(root, Backfill::RefsHoldings::OUTPUT_PATH)
+    return [{}, nil] unless File.file?(path)
+
+    snapshot = JSON.parse(File.read(path))
+    [snapshot.fetch('holdings').transform_keys { |key| Integer(key, 10) }, snapshot.fetch('refs_commit')]
+  end
+
+  def header(sha)
+    return HEADER unless sha
+
+    HEADER.lines.first + "# class: a = corpus, b = refs files, c = page without documents.\n" \
+                         "# service-publications-refs commit: #{sha}\n"
+  end
+
+  def parse_options(argv)
+    options = {}
+    OptionParser.new do |parser|
+      parser.on('--root DIR') { |value| options[:root] = File.expand_path(value) }
+      parser.on('--out FILE') { |value| options[:out] = value }
+    end.parse!(argv)
+    options
   end
 
   def main(argv)
-    root = File.expand_path('..', __dir__)
-    out = nil
-    OptionParser.new do |o|
-      o.on('--root DIR') { |v| root = File.expand_path(v) }
-      o.on('--out FILE') { |v| out = v }
-    end.parse!(argv)
-    path = out || File.join(root, OUT_PATH)
+    options = parse_options(argv)
+    root = options.delete(:root) || File.expand_path('..', __dir__)
+    path = options.delete(:out) || File.join(root, OUT_PATH)
+    inventory = build(root)
     FileUtils.mkdir_p(File.dirname(path))
-    File.write(path, build(root))
+    File.write(path, inventory)
   end
 end
 
