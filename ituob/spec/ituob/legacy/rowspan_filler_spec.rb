@@ -22,6 +22,19 @@ RSpec.describe Ituob::Legacy::RowspanFiller do # rubocop:disable Metrics/BlockLe
     expect(table.rows.map(&:first)).to eq(%w[Exampleland Exampleland Exampleland Otherland Otherland])
   end
 
+  it 'keeps filled country cells independent when one is edited in place' do
+    table, = read_tables(<<~TEXT)
+      | Country | Company name | IIN |
+      | A | X | 89 99 01 |
+      | | Y | 89 99 02 |
+      | | Z | 89 99 03 |
+    TEXT
+
+    table.rows[1][0] << '!'
+
+    expect(table.rows.map(&:first)).to eq(['A', 'A!', 'A'])
+  end
+
   it 'starts a new carry at each table' do
     tables = read_tables(<<~TEXT)
       | Country | Company name | IIN |

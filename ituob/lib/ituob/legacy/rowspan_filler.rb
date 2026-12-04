@@ -11,10 +11,13 @@ module Ituob
       end
 
       def self.fill_column(rows, index)
-        previous = ''
+        previous = nil
         rows.each do |row|
-          previous = row[index] unless row[index].empty?
-          row[index] = previous
+          if row[index].empty?
+            row[index] = previous.dup if previous
+          else
+            previous = row[index]
+          end
         end
       end
       private_class_method :fill_column
