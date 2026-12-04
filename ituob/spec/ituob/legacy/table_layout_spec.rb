@@ -27,6 +27,19 @@ RSpec.describe Ituob::Legacy::TableLayout do # rubocop:disable Metrics/BlockLeng
     expect(table.action).to eq('ADD')
   end
 
+  it 'recognizes E.118 issuer and contact headers with spaces and slashes' do
+    document.paragraphs = [<<~TEXT]
+      P 3 Exampleland LIR
+      | Country or area | Issuer name / address | IIN | Contact person and address | Date of effect |
+      | Exampleland | Example Telecom | 89 99 01 | Example Office | 1.I.1998 |
+    TEXT
+
+    table, = described_class.read(document, issue_number: 567)
+
+    expect(table.header).to eq(%i[country company iin contact effective_date])
+    expect(table.rows.first).to eq(['Exampleland', 'Example Telecom', '89 99 01', 'Example Office', '1.I.1998'])
+  end
+
   it 'uses the profile through issue 706' do
     expect(described_class.read(document, issue_number: 706).size).to eq(1)
   end

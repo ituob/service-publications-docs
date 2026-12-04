@@ -14,9 +14,9 @@ Ituob::Legacy::TableLayout.register(
   headers: {
     e118: {
       country: %r{\A(?:country|geographical area|country\s*(?:/|or)\s*(?:geographical )?area)\z}i,
-      company: %r{\A(?:company|issuer)(?: (?:name|address)|[ /]+(?:name|and|address))+\z}i,
+      company: %r{\A(?:company|issuer)(?:[ /]+(?:name|and|address))+\z}i,
       iin: /\A(?:IIN|issuer identifi(?:er|cation) number)\z/i,
-      contact: %r{\Acontact(?: (?:person|name|address)|[ /]+(?:name|and|address))*\z}i,
+      contact: %r{\Acontact(?: person|[ /]+(?:name|and|address))*\z}i,
       effective_date: /\A(?:effective date|date of effect)\z/i
     },
     ispc: {
