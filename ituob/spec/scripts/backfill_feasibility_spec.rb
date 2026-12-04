@@ -1,0 +1,139 @@
+# frozen_string_literal: true
+
+require 'spec_helper'
+require 'tmpdir'
+require 'zip'
+require_relative '../../../scripts/backfill_feasibility'
+
+RSpec.shared_context 'feasibility sample' do
+  around do |example|
+    Dir.mktmpdir do |dir|
+      @directory = dir
+      example.run
+    end
+  end
+end
+
+# Build a minimal OOXML fixture without external conversion tools.
+module FeasibilitySpecFixture
+  def modern_fixture(name = 'T-SP-OB.1163-2019.docx')
+    path = File.join(@directory, name)
+    paragraphs = ['GENERAL INFORMATION', 'AMENDMENTS', 'ADD country', 'SUP country', 'REP country',
+                  'LIR country', 'MOD country', 'DEL country', 'XYZ country']
+    xml = paragraphs.map { |text| "<w:p><w:r><w:t>#{text}</w:t></w:r></w:p>" }.join
+    write_docx(path, xml)
+    path
+  end
+
+  def write_docx(path, xml)
+    Zip::File.open(path, create: true) do |zip|
+      zip.get_output_stream('word/document.xml') { |io| io.write(document_xml(xml)) }
+    end
+  end
+
+  def document_xml(paragraphs)
+    <<~XML
+      <w:document xmlns:w="#{Ituob::SourceDocuments::DocxReader::W_NS}"><w:body>
+      #{paragraphs}
+      <w:tbl><w:tr><w:tc><w:p><w:r><w:t>ADD table cell</w:t></w:r></w:p></w:tc></w:tr></w:tbl>
+      </w:body></w:document>
+    XML
+  end
+end
+
+RSpec.describe Backfill::Feasibility do
+  include_context 'feasibility sample'
+  include FeasibilitySpecFixture
+
+  it 'counts paragraphs, tables, headings and markers in a real modern docx, retaining unknown tokens' do
+    modern_fixture
+    report = described_class.build(@directory)
+    file = report.fetch('files').first
+    expect(file).to include('paragraphs' => 9, 'tables' => 1, 'table_rows' => 1,
+                            'conversion_path' => 'docx', 'year_source' => 'filename', 'decade' => '2010s')
+    expect(file['headings']).to eq('GENERAL INFORMATION' => 1, 'AMENDMENTS' => 1)
+    expect(file['markers']).to eq('ADD' => 2, 'SUP' => 1, 'REP' => 1, 'LIR' => 1, 'MOD' => 1, 'DEL' => 1)
+    expect(file['unknown_markers']).to eq('XYZ' => 1)
+    expect(report['decades']['2010s']).to include('paragraphs' => 9, 'tables' => 1, 'unknown_markers' => { 'XYZ' => 1 })
+  end
+end
+
+RSpec.describe Backfill::Feasibility do
+  include_context 'feasibility sample'
+  include FeasibilitySpecFixture
+
+  it 'routes legacy files through c5 and aggregates files in the same decade' do
+    docx = modern_fixture
+    File.write(File.join(@directory, '600.doc'), 'conversion stub')
+    converted = Ituob::SourceDocuments::DocxReader.read(docx)
+    converted.conversion = :soffice
+    allow(Ituob::SourceDocuments::LegacyDocConverter).to receive_messages(available?: true, read: converted)
+    report = described_class.build(@directory, inventory: [{ 'number' => 600, 'expected_year' => 2011,
+                                                             'year_source' => 'estimated' }])
+    expect(report['files'].first).to include('conversion_path' => 'soffice', 'year_source' => 'estimated')
+    expect(report['decades']['2010s']).to include('files' => 2, 'paragraphs' => 18, 'tables' => 2,
+                                                  'conversion_paths' => { 'soffice' => 1, 'docx' => 1 })
+  end
+end
+
+RSpec.describe Backfill::Feasibility do
+  include_context 'feasibility sample'
+  include FeasibilitySpecFixture
+
+  it 'records paragraph-only fallback and keeps undated files in an unknown bucket' do
+    File.write(File.join(@directory, 'legacy.doc'), 'conversion stub')
+    document = Ituob::SourceDocuments::Document.new(paragraphs: ['ADD entry'], tables: [], conversion: :textutil)
+    allow(Ituob::SourceDocuments::DocReader).to receive(:read).and_return(document)
+    report = described_class.build(@directory)
+    expect(report['files'].first).to include('conversion_path' => 'textutil', 'tables' => 0, 'decade' => 'unknown')
+    expect(report['decades']['unknown']['markers']['ADD']).to eq(1)
+  end
+end
+
+RSpec.describe Backfill::Feasibility do
+  include_context 'feasibility sample'
+  include FeasibilitySpecFixture
+
+  it 'writes a YAML report and returns failure when a file cannot be read, retaining successful measurements' do
+    modern_fixture
+    File.write(File.join(@directory, 'broken.docx'), 'not a zip')
+    inventory = File.join(@directory, 'inventory.yaml')
+    output = File.join(@directory, 'output/report.yaml')
+    File.write(inventory, { 'inventory' => [] }.to_yaml)
+    expect(BackfillFeasibility.run(['--inventory', inventory, '--out', output, @directory])).to eq(1)
+    report = YAML.safe_load_file(output)
+    expect(report['files'].map { |entry| entry['status'] }).to eq(%w[ok error])
+    expect(report['decades']['unknown']).to include('failed' => 1, 'successful' => 0)
+    expect(report['files'].last['error']).to include('Zip::Error')
+  end
+end
+
+RSpec.describe Backfill::Feasibility do
+  include_context 'feasibility sample'
+  include FeasibilitySpecFixture
+
+  it 'rejects an empty sample' do
+    expect { described_class.build(@directory) }.to raise_error(ArgumentError, /No .doc/)
+  end
+end
+
+RSpec.describe Backfill::Feasibility do
+  include_context 'feasibility sample'
+  include FeasibilitySpecFixture
+
+  it 'measures the c5 Word 97 fixture alongside a modern docx through live LibreOffice' do
+    fixture = File.expand_path('../fixtures/legacy_doc/paragraph_and_table.doc', __dir__)
+    skip 'c5 Word 97 fixture must be generated with textutil first' unless File.file?(fixture)
+    skip 'LibreOffice is not installed' unless Ituob::SourceDocuments::LegacyDocConverter.available?
+
+    FileUtils.cp(fixture, File.join(@directory, '600.doc'))
+    modern_fixture
+    report = described_class.build(@directory, inventory: [{ 'number' => 600, 'expected_year' => 1995,
+                                                             'year_source' => 'estimated' }])
+    legacy = report['files'].first
+    expect(legacy).to include('status' => 'ok', 'paragraphs' => 1, 'tables' => 1, 'table_rows' => 2,
+                              'conversion_path' => 'soffice', 'decade' => '1990s')
+    expect(report['files'].last['markers']['ADD']).to eq(2)
+    expect(report['files'].last['unknown_markers']).to eq('XYZ' => 1)
+  end
+end

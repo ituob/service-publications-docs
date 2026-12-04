@@ -1,0 +1,101 @@
+# frozen_string_literal: true
+
+require 'yaml'
+require_relative '../../ituob/lib/ituob/source_documents'
+$LOAD_PATH.unshift(File.expand_path('../../ituob/lib', __dir__))
+
+module Backfill
+  # Recovery measurements, not a verdict on transcription correctness.
+  module Feasibility
+    MARKERS = %w[ADD SUP REP LIR MOD DEL].freeze
+    HEADINGS = ['GENERAL INFORMATION', 'AMENDMENTS', 'AMENDMENTS TO SERVICE PUBLICATIONS',
+                'SERVICE RESTRICTIONS', 'CALL-BACK', 'TELEPHONE SERVICE', 'TELEGRAM SERVICE'].freeze
+    COUNTS = %w[paragraphs tables table_rows].freeze
+
+    module_function
+
+    def staged_paths(directory)
+      raise ArgumentError, "Not a staging directory: #{directory}" unless File.directory?(directory)
+
+      paths = Dir.glob(File.join(directory, '**', '*')).select { |path| supported?(path) }.sort
+      raise ArgumentError, "No .doc or .docx files in #{directory}" if paths.empty?
+
+      paths
+    end
+
+    def supported?(path)
+      File.file?(path) && %w[.doc .docx].include?(File.extname(path).downcase)
+    end
+
+    def build(directory, inventory: [])
+      files = staged_paths(directory).map { |path| measure(path, inventory) }
+      decades = files.group_by { |entry| entry['decade'] }.transform_values { |entries| summarize(entries) }
+      { 'files' => files, 'decades' => decades }
+    end
+
+    def issue_number(name)
+      number = name[/\bOB[.-](\d+)/i, 1] || name[/\A(\d+)(?:\D|$)/, 1]
+      number&.to_i
+    end
+
+    def date_metadata(name, entry)
+      explicit = name[/(?<!\d)((?:19|20)\d{2})(?!\d)/, 1] unless name.match?(/\A\d+\.docx?\z/i)
+      year = explicit ? explicit.to_i : entry['expected_year']
+      { 'year' => year, 'year_source' => explicit ? 'filename' : entry.fetch('year_source', 'unknown'),
+        'decade' => year ? "#{year / 10 * 10}s" : 'unknown' }
+    end
+
+    def metadata(path, inventory)
+      name = File.basename(path)
+      number = issue_number(name)
+      entry = inventory.find { |row| row['number'] == number } || {}
+      { 'path' => path, 'number' => number }.merge(date_metadata(name, entry))
+    end
+
+    def measure(path, inventory)
+      result = metadata(path, inventory)
+      reader = File.extname(path).downcase == '.doc' ? Ituob::SourceDocuments::DocReader : Ituob::SourceDocuments::DocxReader
+      result.merge(measure_document(reader.read(path)))
+    rescue StandardError => e
+      result.merge('status' => 'error', 'conversion_path' => nil, 'error' => "#{e.class}: #{e.message}")
+    end
+
+    def marker_tokens(lines)
+      lines.reject { |line| HEADINGS.include?(line.upcase) }.filter_map do |line|
+        line[/\A([A-Z]{2,4})(?=\s|[.:;,(]|$)/, 1]
+      end
+    end
+
+    def text_counts(document)
+      lines = document.haystack.lines.map(&:strip)
+      tokens = marker_tokens(lines)
+      { 'headings' => lines.map(&:upcase).select { |line| HEADINGS.include?(line) }.tally,
+        'markers' => MARKERS.to_h { |marker| [marker, tokens.count(marker)] },
+        'unknown_markers' => tokens.reject { |token| MARKERS.include?(token) }.tally }
+    end
+
+    def measure_document(document)
+      { 'status' => 'ok', 'conversion_path' => (document.conversion || :docx).to_s,
+        'paragraphs' => document.paragraphs.length, 'tables' => document.tables.length,
+        'table_rows' => document.total_table_rows }.merge(text_counts(document))
+    end
+
+    def combined_hits(entries, key)
+      entries.each_with_object(Hash.new(0)) do |entry, counts|
+        entry.fetch(key).each { |token, count| counts[token] += count }
+      end
+    end
+
+    def totals(entries)
+      counts = COUNTS.to_h { |key| [key, entries.sum { |entry| entry.fetch(key) }] }
+      %w[headings markers unknown_markers].each { |key| counts[key] = combined_hits(entries, key) }
+      counts.merge('conversion_paths' => entries.map { |entry| entry['conversion_path'] }.tally)
+    end
+
+    def summarize(entries)
+      good = entries.select { |entry| entry['status'] == 'ok' }
+      { 'files' => entries.length, 'successful' => good.length,
+        'failed' => entries.length - good.length }.merge(totals(good))
+    end
+  end
+end

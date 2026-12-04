@@ -1,0 +1,79 @@
+= Per-era backfill feasibility
+
+Part of ituob/service-publications-docs#149.
+
+== Run the sample
+
+Stage a representative selection of `.doc` and `.docx` files in a directory.
+The harness recursively measures both formats; it does not download issues.
+Use names such as `600.doc` or `T-SP-OB.600-1995.doc` to identify issues.
+A four-digit year in a dated filename takes precedence over the inventory's
+`expected_year`; the report retains `year_source`, including `estimated`.
+Unidentified or undated files stay in an `unknown` decade bucket.
+
+[source,sh]
+----
+bundle exec ruby scripts/backfill_feasibility.rb /path/to/staged/sample
+# Optional alternate inventory and report destinations:
+bundle exec ruby scripts/backfill_feasibility.rb --inventory docs/backfill/inventory.yaml --out /tmp/feasibility.yaml /path/to/staged/sample
+----
+
+The default output is `docs/backfill/feasibility-report.yaml`.
+Regenerate it with the command above; do not edit it by hand.
+No live report is committed before the sample is available.
+A failed conversion is recorded with its error and causes exit status 1;
+successful files still appear in the report. Empty samples are rejected.
+
+`.doc` files use the c5 `DocReader`: LibreOffice preserves tables, while
+its macOS `textutil` fallback exposes paragraphs only. The report records
+`soffice`, `textutil`, or direct `docx` for each successful file and totals
+these paths per decade. A failed read has no successful conversion path.
+Do not interpret zero tables from `textutil` as evidence of a table-free source.
+
+Counts cover nonempty body paragraphs, tables and table rows.
+Headings are case-insensitive exact matches after trimming: GENERAL INFORMATION,
+AMENDMENTS, AMENDMENTS TO SERVICE PUBLICATIONS, SERVICE RESTRICTIONS, CALL-BACK,
+TELEPHONE SERVICE and TELEGRAM SERVICE. These are counted in paragraphs and cells.
+Markers are two-to-four-letter tokens at the start of a paragraph or cell line,
+followed by whitespace, punctuation (`. : ; , (`), or the end of the line.
+ADD/SUP/REP/LIR/MOD/DEL are counted separately; other such tokens are retained
+in `unknown_markers` for human inspection. Recognized headings are excluded.
+This heuristic can include acronyms and miss embedded markers; counts alone
+are not a transcription-quality verdict. Decade totals include successful
+files only, with failed-file counts alongside them.
+
+== Human assessment template
+
+After the live run, record sample numbers, source provenance and conversion
+paths under each decade. Inspect legends, marker meanings, merged cells,
+column layouts and reading order against the originals. Note unknown tokens,
+failures, recovery limitations and whether parser work or manual transcription
+is needed. An unsampled decade is unassessed, not a pass.
+
+=== 1970s
+
+Not yet assessed. Samples, legends, markers, layouts, limitations and verdict: TBD.
+
+=== 1980s
+
+Not yet assessed. Samples, legends, markers, layouts, limitations and verdict: TBD.
+
+=== 1990s
+
+Not yet assessed. Samples, legends, markers, layouts, limitations and verdict: TBD.
+
+=== 2000s (comparison)
+
+Not yet assessed. Samples, legends, markers, layouts, limitations and verdict: TBD.
+
+=== 2010s (comparison)
+
+Not yet assessed. Samples, legends, markers, layouts, limitations and verdict: TBD.
+
+=== 2020s (comparison)
+
+Not yet assessed. Samples, legends, markers, layouts, limitations and verdict: TBD.
+
+=== Unknown decade
+
+Resolve missing dates before making a per-era judgment. Findings: TBD.
