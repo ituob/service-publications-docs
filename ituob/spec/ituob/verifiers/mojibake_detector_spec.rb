@@ -26,3 +26,20 @@ RSpec.describe Ituob::Verifiers::MojibakeDetector do
     expect(described_class.new(patch: patch).verify).to be_passed
   end
 end
+
+RSpec.describe Ituob::Verifiers::MojibakeDetector, 'NBSP in patch text' do
+  ["RÉSUMÉ\u00A0: ok", "Ö\u00A0x", "Ä\u00A0"].each do |text|
+    it "accepts an accented capital before NBSP in #{text.dump}" do
+      expect(described_class.new(patch: text).verify.errors).to be_empty
+    end
+  end
+
+  it 'still detects a misread accent and a longer sequence containing NBSP' do
+    result = described_class.new(patch: "cafÃ© â€\u00A0").verify
+
+    expect(result.errors).to contain_exactly(
+      "$: possible mojibake #{'Ã©'.dump}",
+      "$: possible mojibake #{"â€\u00A0".dump}"
+    )
+  end
+end
