@@ -15,7 +15,8 @@ RSpec.describe Backfill::Downloader do
   let(:client) { double('client') }
   let(:sleeps) { [] }
   let(:now) { Time.utc(2026, 12, 4) }
-  let(:path) { File.join(staging, '1990s', File.basename(url)) }
+  let(:relative_path) { File.join('1990s', File.basename(url)) }
+  let(:path) { File.join(staging, relative_path) }
 
   def downloader(**opts)
     described_class.new(client: client, staging_root: staging, manifest_path: manifest,
@@ -33,7 +34,7 @@ RSpec.describe Backfill::Downloader do
     downloader.download_all([entry])
     expect(File.binread(path)).to eq(body)
     expect(JSON.parse(File.read(manifest)).fetch(url)).to eq(
-      'number' => 600, 'class' => 'b', 'url' => url, 'path' => path,
+      'number' => 600, 'class' => 'b', 'url' => url, 'path' => relative_path,
       'sha256' => Digest::SHA256.hexdigest(body), 'bytes' => body.bytesize, 'fetched_at' => now.iso8601
     )
     expect(Dir.glob(File.join(staging, '**', '*.tmp'), File::FNM_DOTMATCH)).to be_empty
@@ -55,6 +56,23 @@ RSpec.describe Backfill::Downloader do
     File.delete(path)
     downloader.download_all([entry])
     expect(File.binread(path)).to eq(body)
+  end
+
+  it 'skips matching files and detects corruption after the staging root moves' do
+    expect(client).to receive(:get).with(url).once.and_return(response)
+    downloader.download_all([entry])
+    original_manifest = File.read(manifest)
+    new_root = File.join(dir, 'relocated')
+    File.rename(staging, new_root)
+
+    downloader(staging_root: new_root).download_all([entry])
+    expect(File.read(manifest)).to eq(original_manifest)
+
+    moved_file = File.join(new_root, relative_path)
+    File.binwrite(moved_file, 'corrupt')
+    expect { downloader(staging_root: new_root).download_all([entry]) }
+      .to raise_error(described_class::ChecksumMismatch, "checksum mismatch: #{moved_file}")
+    expect(File.read(manifest)).to eq(original_manifest)
   end
 
   it 'records a 404 without creating a file, and retries it on the next run' do
@@ -120,7 +138,8 @@ RSpec.describe Backfill::Downloader do
     DownloadBackfillSources.run(**options)
     DownloadBackfillSources.run(**options)
     expect(File.binread(path)).to eq(body)
-    expect(JSON.parse(File.read(File.join(dir, DownloadBackfillSources::MANIFEST))).fetch(url)['path']).to eq(path)
+    row = JSON.parse(File.read(File.join(dir, DownloadBackfillSources::MANIFEST))).fetch(url)
+    expect(row['path']).to eq(relative_path)
   end
 
   it '--list includes distribution-only and extraction targets, excluding local and unresolved files' do

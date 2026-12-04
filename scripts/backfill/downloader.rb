@@ -61,19 +61,26 @@ module Backfill
 
     def verify_manifest
       @manifest.each_value do |row|
-        next unless row['sha256'] && File.exist?(row.fetch('path'))
-        next if Digest::SHA256.file(row['path']).hexdigest == row['sha256']
+        next unless row['sha256']
 
-        raise ChecksumMismatch, "checksum mismatch: #{row['path']}"
+        path = staged_path(row.fetch('path'))
+        next unless File.exist?(path)
+        next if Digest::SHA256.file(path).hexdigest == row['sha256']
+
+        raise ChecksumMismatch, "checksum mismatch: #{path}"
       end
     end
 
     def downloaded?(url)
       row = @manifest[url]
-      row && row['sha256'] && File.file?(row.fetch('path'))
+      row && row['sha256'] && File.file?(staged_path(row.fetch('path')))
     end
 
-    def destination(entry)
+    def staged_path(relative_path)
+      File.join(@staging_root, relative_path)
+    end
+
+    def relative_destination(entry)
       uri = URI(entry.fetch('source_url'))
       name = File.basename(uri.path)
       match = name.match(/\AT-SP-OB\.(\d+)-(\d{4})-[\w.-]+\.(?:docx?|pdf)\z/i)
@@ -81,12 +88,13 @@ module Backfill
         raise ArgumentError, "invalid resolved file URL: #{uri}"
       end
 
-      File.join(@staging_root, "#{match[2].to_i / 10 * 10}s", name)
+      File.join("#{match[2].to_i / 10 * 10}s", name)
     end
 
     def acquire(entry)
       url = entry.fetch('source_url')
-      path = destination(entry)
+      relative_path = relative_destination(entry)
+      path = staged_path(relative_path)
       raise ChecksumMismatch, "existing file has no matching manifest checksum: #{path}" if File.exist?(path)
 
       row = entry.slice('number').merge('url' => url)
@@ -97,7 +105,7 @@ module Backfill
       end
 
       atomic_write(path, response.body)
-      @manifest[url] = row.merge('class' => entry.fetch('class'), 'path' => path,
+      @manifest[url] = row.merge('class' => entry.fetch('class'), 'path' => relative_path,
                                  'sha256' => Digest::SHA256.file(path).hexdigest,
                                  'bytes' => File.size(path), 'fetched_at' => @clock.call.iso8601)
     rescue IOError, SystemCallError, Timeout::Error, SocketError => e
