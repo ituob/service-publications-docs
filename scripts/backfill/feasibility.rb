@@ -8,6 +8,7 @@ module Backfill
   # Recovery measurements, not a verdict on transcription correctness.
   module Feasibility
     MARKERS = %w[ADD SUP REP LIR MOD DEL].freeze
+    MARKER_TOKEN = /\A((?:[A-Z]{2,4}|(?:#{MARKERS.join('|')})[A-Z]+)(?:-[a-zA-Z0-9]+)*)(?=\s|[.:;,(]|$)/
     HEADINGS = ['GENERAL INFORMATION', 'AMENDMENTS', 'AMENDMENTS TO SERVICE PUBLICATIONS',
                 'SERVICE RESTRICTIONS', 'CALL-BACK', 'TELEPHONE SERVICE', 'TELEGRAM SERVICE'].freeze
     COUNTS = %w[paragraphs tables table_rows].freeze
@@ -66,12 +67,12 @@ module Backfill
 
     def marker_tokens(lines)
       lines.reject { |line| HEADINGS.include?(line.upcase) }.filter_map do |line|
-        line[/\A([A-Z]{2,4})(?=\s|[.:;,(]|$)/, 1]
+        line[MARKER_TOKEN, 1]
       end
     end
 
     def text_counts(document)
-      lines = document.haystack.lines.map(&:strip)
+      lines = document.haystack.lines.map { |line| line.split.join(' ') }
       tokens = marker_tokens(lines)
       { 'headings' => lines.map(&:upcase).select { |line| HEADINGS.include?(line) }.tally,
         'markers' => MARKERS.to_h { |marker| [marker, tokens.count(marker)] },

@@ -1,6 +1,8 @@
 # frozen_string_literal: true
 
 require 'spec_helper'
+require 'open3'
+require 'rbconfig'
 require 'tmpdir'
 require 'zip'
 require_relative '../../../scripts/backfill_feasibility'
@@ -159,5 +161,46 @@ RSpec.describe Backfill::Feasibility do
     expect(BackfillFeasibility.run(['--out', output, @directory])).to eq(0)
     files = YAML.safe_load_file(output).fetch('files')
     expect(files.map { |entry| entry.fetch('path') }).to eq([docx])
+  end
+end
+
+RSpec.describe BackfillFeasibility do
+  include_context 'feasibility sample'
+  include FeasibilitySpecFixture
+
+  it 'reports a missing inventory key in one line without writing a report' do
+    modern_fixture
+    inventory = File.join(@directory, 'inventory.yaml')
+    output = File.join(@directory, 'report.yaml')
+    File.write(inventory, "foo: 1\n")
+    script = File.expand_path('../../../scripts/backfill_feasibility.rb', __dir__)
+
+    _, stderr, status = Open3.capture3(RbConfig.ruby, script, '--inventory', inventory, '--out', output, @directory)
+
+    expect(status.exitstatus).to eq(1)
+    expect(stderr.lines).to eq(["Invalid inventory #{inventory}: expected an inventory list\n"])
+    expect(File).not_to exist(output)
+  end
+end
+
+RSpec.describe Backfill::Feasibility do
+  include_context 'feasibility sample'
+  include FeasibilitySpecFixture
+
+  it 'counts headings with repeated spaces under their canonical name' do
+    path = File.join(@directory, '600.docx')
+    write_docx(path, '<w:p><w:r><w:t>GENERAL  INFORMATION</w:t></w:r></w:p>')
+
+    file = described_class.build(@directory).fetch('files').first
+    expect(file.fetch('headings')).to eq('GENERAL INFORMATION' => 1)
+  end
+
+  it 'retains hyphenated and suffixed action markers as unknown tokens' do
+    path = File.join(@directory, '600.docx')
+    write_docx(path, '<w:p><w:r><w:t>ADD-x</w:t></w:r></w:p><w:p><w:r><w:t>ADDED x</w:t></w:r></w:p>')
+
+    file = described_class.build(@directory).fetch('files').first
+    expect(file.fetch('unknown_markers')).to eq('ADD-x' => 1, 'ADDED' => 1)
+    expect(file.fetch('markers').fetch('ADD')).to eq(1) # The table cell contains a plain ADD.
   end
 end

@@ -31,13 +31,17 @@ these paths per decade. A failed read has no successful conversion path.
 Do not interpret zero tables from `textutil` as evidence of a table-free source.
 
 Counts cover nonempty body paragraphs, tables and table rows.
-Headings are case-insensitive exact matches after trimming: GENERAL INFORMATION,
+Headings are matched after trimming, collapsing repeated whitespace and ignoring case.
+Recognized headings include GENERAL INFORMATION,
 AMENDMENTS, AMENDMENTS TO SERVICE PUBLICATIONS, SERVICE RESTRICTIONS, CALL-BACK,
 TELEPHONE SERVICE and TELEGRAM SERVICE. These are counted in paragraphs and cells.
-Markers are two-to-four-letter tokens at the start of a paragraph or cell line,
-followed by whitespace, punctuation (`. : ; , (`), or the end of the line.
-ADD/SUP/REP/LIR/MOD/DEL are counted separately; other such tokens are retained
-in `unknown_markers` for human inspection. Recognized headings are excluded.
+Marker candidates start a paragraph or cell line and end at whitespace,
+punctuation (`. : ; , (`), or the end of the line.
+The harness looks for two to four uppercase letters, or a known marker
+with an uppercase suffix. It also keeps hyphenated suffixes on these tokens.
+Plain ADD/SUP/REP/LIR/MOD/DEL are counted separately. Other candidates,
+including `ADD-x` and `ADDED`, appear in `unknown_markers` for human inspection.
+Recognized headings are excluded.
 This heuristic can include acronyms and miss embedded markers; counts alone
 are not a transcription-quality verdict. Decade totals include successful
 files only, with failed-file counts alongside them.
