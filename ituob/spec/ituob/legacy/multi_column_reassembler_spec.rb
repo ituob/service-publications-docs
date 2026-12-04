@@ -93,6 +93,26 @@ RSpec.describe Ituob::Legacy::MultiColumnReassembler do # rubocop:disable Metric
     end
   end
 
+  [567, 707].each do |issue|
+    it "fills spanned countries after flushing the last fixed-width table in issue #{issue}" do
+      lines = [
+        ['Country', 'Issuer name', 'IIN', 'Country', 'Issuer name', 'IIN'],
+        ['Aland', 'Alpha Telecom', '89 99 01', 'Cland', 'Cedar Telecom', '89 99 03'],
+        ['', 'Birch Telecom', '89 99 02', '', 'Delta Telecom', '89 99 04'],
+        ['', '', '', '', 'East Office']
+      ]
+      text = lines.map { |cells| cells.map { |cell| cell.ljust(18) }.join.rstrip }.join("\n")
+
+      table, = read_tables("P 3 LIR\n#{text}", issue)
+      expect(table.rows).to eq([
+                                 ['Aland', 'Alpha Telecom', '89 99 01'],
+                                 ['Aland', 'Birch Telecom', '89 99 02'],
+                                 ['Cland', 'Cedar Telecom', '89 99 03'],
+                                 ['Cland', "Delta Telecom\nEast Office", '89 99 04']
+                               ])
+    end
+  end
+
   it 'reads three groups in order when the middle group ends first' do
     tables = read_tables(<<~TEXT, 707)
       P 4 LIR
