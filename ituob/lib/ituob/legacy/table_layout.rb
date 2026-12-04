@@ -6,7 +6,7 @@ module Ituob
   module Legacy
     # Identify legacy tables by their printed headers and issue range.
     class TableLayout # rubocop:disable Metrics/ClassLength
-      Profile = Struct.new(:issues, :headers, :required, :legend, :spanning)
+      Profile = Struct.new(:issues, :headers, :required, :legend, :multi_column, :spanning)
       Table = Struct.new(:register, :header, :rows, :action, :position, :country, keyword_init: true) do
         def append(cells)
           unless cells.size == header.size
@@ -40,12 +40,12 @@ module Ituob
 
       @profiles = []
 
-      def self.register(issues, headers:, required:, legend:, spanning: {})
+      def self.register(issues, headers:, required:, legend:, multi_column: [], spanning: {}) # rubocop:disable Metrics/ParameterLists
         if @profiles.any? { |profile| profile.issues.cover?(issues.begin) || issues.cover?(profile.issues.begin) }
           raise ArgumentError, "Overlapping legacy issue range: #{issues}"
         end
 
-        @profiles << Profile.new(issues, headers, required, legend, spanning)
+        @profiles << Profile.new(issues, headers, required, legend, multi_column, spanning)
       end
 
       def self.read(document, issue_number:)
@@ -65,11 +65,9 @@ module Ituob
                 'Structured tables are unsupported because paragraph and table heading order is unavailable'
         end
 
-        @tables = []
-        @action_heading = nil
-        @position = nil
-        @table = nil
-        document.paragraphs.each { |paragraph| paragraph.each_line { |line| consume(line.strip) } }
+        reset_reader
+        document.paragraphs.each { |paragraph| paragraph.each_line { |line| consume(line.chomp) } }
+        flush_columns
         finished_tables
       end
 
@@ -82,15 +80,49 @@ module Ituob
         end
       end
 
-      def consume(line)
+      def reset_reader
+        @tables = []
+        @action_heading = nil
+        @position = nil
+        @table = nil
+        @reassembler = nil
+      end
+
+      def consume(raw_line)
+        line = raw_line.strip
         return if ignored_line?(line)
+
+        columns = repeated_e118_header(raw_line)
+        return begin_table(:e118, columns.header, columns) if columns
 
         cells = split_cells(line)
         register, header = identify_header(cells)
         return begin_table(register, header) if register
+
+        return consume_columns(raw_line, line, row_line?(line, cells)) if @reassembler
         return append_row(cells) if row_line?(line, cells)
 
         record_heading(line)
+      end
+
+      def consume_columns(raw_line, line, row)
+        return if !row && record_heading(line)
+
+        @reassembler.append(raw_line, row: row)
+      end
+
+      def repeated_e118_header(line)
+        return unless @profile.multi_column.include?(:e118)
+
+        aliases = @profile.headers.fetch(:e118)
+        MultiColumnReassembler.detect(line, @profile.required.fetch(:e118), IDENTIFIERS.fetch(:iin)) do |cell|
+          column_name(cell, aliases)
+        end
+      end
+
+      def flush_columns
+        @reassembler&.each_row { |cells| @table.append(cells) }
+        @reassembler = nil
       end
 
       def ignored_line?(line)
@@ -107,9 +139,11 @@ module Ituob
         action = ACTION_SUFFIX.match(line) || ACTION_PREFIX.match(line)
         return unless action || line.match?(/\A#{POSITION}/)
 
+        flush_columns
         @table = nil
         @action_heading = action if action
         @position = line[POSITION] || @position
+        true
       end
 
       def append_row(cells)
@@ -143,7 +177,9 @@ module Ituob
         aliases.find { |_, pattern| label.match?(pattern) }&.first
       end
 
-      def begin_table(register, header)
+      def begin_table(register, header, columns = nil)
+        flush_columns
+        @reassembler = columns
         action = @action_heading
         country = [action&.pre_match, action&.post_match].join.sub(POSITION, '').strip
         @table = Table.new(register: register, header: header, rows: [],
