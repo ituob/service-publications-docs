@@ -1,0 +1,28 @@
+# frozen_string_literal: true
+
+require 'spec_helper'
+require 'ituob/verifiers/mojibake_detector'
+
+RSpec.describe Ituob::Verifiers::MojibakeDetector do
+  it 'reports double-decoded punctuation and C1 controls at their nested paths' do
+    patch = { 'data' => ['Optusâ€™', { 'name' => "Optus\u0092" }] }
+    result = described_class.new(patch: patch).verify
+
+    expect(result).not_to be_passed
+    expect(result.errors).to contain_exactly(
+      "$[\"data\"][0]: possible mojibake #{'â€™'.dump}",
+      "$[\"data\"][1][\"name\"]: possible mojibake #{"\u0092".dump}"
+    )
+  end
+
+  it 'reports replacement characters in string keys' do
+    result = described_class.new(patch: { "\uFFFD" => true }).verify
+
+    expect(result.errors).to contain_exactly("$ (key): possible mojibake #{"\uFFFD".dump}")
+  end
+
+  it 'passes clean text including accents, punctuation, and NBSP' do
+    patch = { 'data' => ["Optus’ réseau — São Paulo, Ângela\u00A0Silva", 'Αθήνα', nil, 42] }
+    expect(described_class.new(patch: patch).verify).to be_passed
+  end
+end
