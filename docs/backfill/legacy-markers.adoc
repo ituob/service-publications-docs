@@ -4,6 +4,10 @@ The catalogue covers the 1990s profile (issues 567–706) and the 2000s
 profile (issues 707–954). A trailing `*` maps to the same action as the
 plain marker.
 
+Pass `:nineties` or `:noughties` as the era to
+`Ituob::Legacy::ActionMarkers.resolve`. An unsupported era raises
+`ArgumentError`.
+
 [cols="1,1,1,3",options="header"]
 |===
 |Marker |1990s |2000s |Source

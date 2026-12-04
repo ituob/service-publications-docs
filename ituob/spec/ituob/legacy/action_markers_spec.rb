@@ -1,9 +1,24 @@
 # frozen_string_literal: true
 
 require 'spec_helper'
-require 'ituob/legacy/action_markers'
+require 'open3'
 
-RSpec.describe Ituob::Legacy::ActionMarkers do
+RSpec.describe Ituob::Legacy::ActionMarkers do # rubocop:disable Metrics/BlockLength
+  it 'loads through the gem entry point in a fresh Ruby process' do
+    lib = File.expand_path('../../../lib', __dir__)
+    output, status = Open3.capture2e(RbConfig.ruby, '-I', lib, '-rituob',
+                                     '-e', 'puts Ituob::Legacy::ActionMarkers.name')
+
+    expect(status.success?).to be(true), output
+  end
+
+  [:bogus, 'nineties'].each do |era|
+    it "rejects invalid era #{era.inspect}" do
+      expect { described_class.resolve('ADD', issue_number: 600, era: era) }
+        .to raise_error(ArgumentError, "Unknown legacy marker era: #{era.inspect}")
+    end
+  end
+
   { nineties: 567, noughties: 707 }.each do |era, issue_number|
     %w[ADD SUP REP LIR MOD DEL].each do |marker|
       it "maps #{marker} in #{era} to an action type" do

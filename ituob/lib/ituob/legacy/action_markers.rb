@@ -14,8 +14,9 @@ module Ituob
       BY_ERA = { nineties: NINETIES, noughties: NOUGHTIES }.freeze
 
       def self.resolve(raw_marker, issue_number:, era:)
+        catalogue = BY_ERA.fetch(era) { raise ArgumentError, "Unknown legacy marker era: #{era.inspect}" }
         token = Catalogs::ActionTypes.normalize(raw_marker)
-        action = BY_ERA[era]&.fetch(token, nil)
+        action = catalogue[token]
         return Registers::ActionType.coerce(action) if action
 
         Finding.new(raw_marker: raw_marker, issue_number: issue_number, era: era,
