@@ -19,7 +19,8 @@ jobs:
   build:
     runs-on: ubuntu-latest
     container:
-      image: metanorma/metanorma:latest
+      # Match pdf.yml so both workflows use the same Metanorma provider bundle.
+      image: metanorma/metanorma:1.18.3@sha256:b044de420aba4dab2b4a837ec58ee4916d439b85e333ff5bde404efacbf31f8d
     steps:
       - name: Checkout
         uses: actions/checkout@v4

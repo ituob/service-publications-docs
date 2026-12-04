@@ -13,6 +13,13 @@ RSpec.describe Ituob::Legacy::MultiColumnReassembler do # rubocop:disable Metric
     table.rows.map { |_, issuer, iin| [iin, issuer] }
   end
 
+  it 'keeps a long non-space field and the offsets after it' do
+    field = '!' * 100_000
+
+    expect(described_class.header_fields("  #{field}  IIN", nil))
+      .to eq([[field, 'IIN'], [2, field.length + 4]])
+  end
+
   it 'reads two fixed-width groups down the page and preserves issuer continuations' do
     lines = [
       ['Country', 'Issuer name', 'IIN', 'Country', 'Issuer name', 'IIN'],

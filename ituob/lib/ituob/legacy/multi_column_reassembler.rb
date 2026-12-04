@@ -40,7 +40,8 @@ module Ituob
 
         fields = []
         starts = []
-        line.scan(/\S.*?(?= {2,}|\s*\z)/) do |field|
+        # Consume each field without backtracking across a long non-space run.
+        line.rstrip.scan(/\S(?:[^ \n]| (?! ))*+/) do |field|
           fields << field
           starts << Regexp.last_match.begin(0)
         end

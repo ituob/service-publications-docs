@@ -6,7 +6,11 @@ module Ituob
   module Legacy
     # Identify legacy tables by their printed headers and issue range.
     class TableLayout # rubocop:disable Metrics/ClassLength
+<<<<<<< HEAD
       Profile = Struct.new(:issues, :headers, :required, :legend, :multi_column)
+=======
+      Profile = Struct.new(:issues, :headers, :required, :legend, :spanning)
+>>>>>>> origin/main
       Table = Struct.new(:register, :header, :rows, :action, :position, :country, keyword_init: true) do
         def append(cells)
           unless cells.size == header.size
@@ -40,12 +44,20 @@ module Ituob
 
       @profiles = []
 
+<<<<<<< HEAD
       def self.register(issues, headers:, required:, legend:, multi_column: [])
+=======
+      def self.register(issues, headers:, required:, legend:, spanning: {})
+>>>>>>> origin/main
         if @profiles.any? { |profile| profile.issues.cover?(issues.begin) || issues.cover?(profile.issues.begin) }
           raise ArgumentError, "Overlapping legacy issue range: #{issues}"
         end
 
+<<<<<<< HEAD
         @profiles << Profile.new(issues, headers, required, legend, multi_column)
+=======
+        @profiles << Profile.new(issues, headers, required, legend, spanning)
+>>>>>>> origin/main
       end
 
       def self.read(document, issue_number:)
@@ -65,14 +77,24 @@ module Ituob
                 'Structured tables are unsupported because paragraph and table heading order is unavailable'
         end
 
+<<<<<<< HEAD
         reset_reader
         document.paragraphs.each { |paragraph| paragraph.each_line { |line| consume(line.chomp) } }
         flush_columns
         @tables.reject { |table| table.rows.empty? }
+=======
+        @tables = []
+        @action_heading = nil
+        @position = nil
+        @table = nil
+        document.paragraphs.each { |paragraph| paragraph.each_line { |line| consume(line.strip) } }
+        finished_tables
+>>>>>>> origin/main
       end
 
       private
 
+<<<<<<< HEAD
       def reset_reader
         @tables = []
         @action_heading = nil
@@ -83,6 +105,16 @@ module Ituob
 
       def consume(raw_line)
         line = raw_line.strip
+=======
+      def finished_tables
+        @tables.reject { |table| table.rows.empty? }.each do |table|
+          columns = @profile.spanning.fetch(table.register, [])
+          RowspanFiller.fill(table.rows, header: table.header, columns: columns) unless columns.empty?
+        end
+      end
+
+      def consume(line)
+>>>>>>> origin/main
         return if ignored_line?(line)
 
         columns = repeated_e118_header(raw_line)
