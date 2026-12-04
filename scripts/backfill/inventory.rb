@@ -1,7 +1,5 @@
 # frozen_string_literal: true
 
-require 'set'
-
 module Backfill
   # Class rules for the backfill inventory (spd#149). Pure functions: no disk I/O.
   module Inventory
@@ -19,11 +17,14 @@ module Backfill
     end
 
     # held: { number => publication_date string }. Returns the entry for every number FIRST..LAST.
-    # Class b/c/d are never assigned here: they need evidence this module does not see.
-    def classify(held, reference_docs: [])
+    def classify(held, reference_docs: [], holdings: {}, dispositions: {})
       anchors = held.filter_map { |n, d| (ym = year_month(d)) && [n, ym] }.sort.to_h
       docs = reference_docs.to_set
-      (FIRST..LAST).map { |n| entry(n, held.key?(n), anchors, docs.include?(n)) }
+      (FIRST..LAST).map do |number|
+        row = entry(number, held.key?(number), anchors, docs.include?(number))
+        apply_holdings(row, holdings.fetch(number, {}))
+        apply_disposition(row, dispositions.fetch(number, {}))
+      end
     end
 
     def entry(number, held, anchors, doc)
@@ -46,6 +47,23 @@ module Backfill
         'local_evidence' => { 'ob_issues_dir' => held, 'reference_doc' => doc },
         'evidence' => evidence
       }
+    end
+
+    def apply_holdings(row, files)
+      return if files.empty?
+
+      if row['class'] == 'a'
+        row['distribution_only'] = files.keys
+      else
+        row['class'] = 'b'
+        row['evidence'].concat(files.keys)
+      end
+    end
+
+    def apply_disposition(row, disposition)
+      row.merge!(disposition.slice('class', 'route', 'note'))
+      row['evidence'].concat(disposition.values_at('reason', 'route', 'note').compact)
+      row
     end
 
     # Twice-monthly schedule anchored on the nearest dated held issue (the lower one on a tie).
