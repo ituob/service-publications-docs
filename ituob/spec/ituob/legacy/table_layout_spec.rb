@@ -43,4 +43,28 @@ RSpec.describe Ituob::Legacy::TableLayout do # rubocop:disable Metrics/BlockLeng
     expect { described_class.read(document, issue_number: 567) }
       .to raise_error(ArgumentError, /Wrong number of cells for ispc/)
   end
+
+  it 'reports rows after a new heading without a header' do
+    document.paragraphs << "Otherland ADD\n| 2-101-1 | East Town | Otherland Telecom |"
+
+    expect { described_class.read(document, issue_number: 567) }
+      .to raise_error(ArgumentError, /Row without a table header.*2-101-1/)
+  end
+
+  it 'keeps the printed position until a new one appears' do
+    document.paragraphs << <<~TEXT
+      Otherland ADD
+      ISPC  Name of signalling point  Operator
+      | 2-101-1 | East Town | Otherland Telecom |
+      List No. 13
+      Thirdland ADD
+      ISPC  Name of signalling point  Operator
+      | 2-102-1 | West Town | Thirdland Telecom |
+    TEXT
+
+    tables = described_class.read(document, issue_number: 567)
+
+    expect(tables.map(&:position)).to eq(['List No. 12', 'List No. 12', 'List No. 13'])
+    expect(tables.map(&:country)).to eq(%w[Exampleland Otherland Thirdland])
+  end
 end

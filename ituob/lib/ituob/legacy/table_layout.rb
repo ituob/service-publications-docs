@@ -35,6 +35,7 @@ module Ituob
       def read(document)
         @tables = []
         @heading = []
+        @position = nil
         @table = nil
         document.paragraphs.each { |paragraph| paragraph.each_line { |line| consume(line.strip) } }
         @tables.reject { |table| table.rows.empty? }
@@ -50,7 +51,7 @@ module Ituob
         return begin_table(register, header) if register
         return record_heading(line) if heading_line?(line, cells)
 
-        append_row(cells) if @table
+        append_row(cells)
       end
 
       def ignored_line?(line)
@@ -66,9 +67,12 @@ module Ituob
       def record_heading(line)
         @table = nil
         @heading << line
+        @position = line[POSITION] || @position
       end
 
       def append_row(cells)
+        raise ArgumentError, "Row without a table header: #{cells.inspect}" unless @table
+
         unless cells.size == @table.header.size
           raise ArgumentError, "Wrong number of cells for #{@table.register}: #{cells.inspect}"
         end
@@ -104,18 +108,10 @@ module Ituob
       def begin_table(register, header)
         action_line = @heading.reverse.find { |line| line.match?(ACTION) }.to_s
         @table = Table.new(register: register, header: header, rows: [],
-                           action: action_line[ACTION], position: position,
+                           action: action_line[ACTION], position: @position,
                            country: action_line.sub(ACTION, '').sub(POSITION, '').strip)
         @tables << @table
         @heading.clear
-      end
-
-      def position
-        @heading.reverse_each do |line|
-          match = line[POSITION]
-          return match if match
-        end
-        nil
       end
 
       Dir.glob(File.join(__dir__, 'eras', '*.rb')).sort.each do |path|
