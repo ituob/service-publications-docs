@@ -204,3 +204,85 @@ RSpec.describe Backfill::Feasibility do
     expect(file.fetch('markers').fetch('ADD')).to eq(1) # The table cell contains a plain ADD.
   end
 end
+
+RSpec.describe Backfill::Feasibility do
+  include_context 'feasibility sample'
+  include FeasibilitySpecFixture
+
+  it 'treats a bare year as a date, even when that number exists in the inventory' do
+    modern_fixture('1995.docx')
+    report = described_class.build(@directory, inventory: [{ 'number' => 1995, 'expected_year' => 2025 }])
+
+    expect(report.fetch('files').first).to include(
+      'number' => nil, 'year' => 1995, 'year_source' => 'filename', 'decade' => '1990s'
+    )
+  end
+
+  it 'uses an explicit OB prefix to distinguish an issue number from a year' do
+    modern_fixture('T-SP-OB.1995.docx')
+    report = described_class.build(@directory, inventory: [{ 'number' => 1995, 'expected_year' => 2025,
+                                                             'year_source' => 'estimated' }])
+
+    expect(report.fetch('files').first).to include(
+      'number' => 1995, 'year' => 2025, 'year_source' => 'estimated', 'decade' => '2020s'
+    )
+  end
+end
+
+RSpec.describe BackfillFeasibility do
+  include_context 'feasibility sample'
+  include FeasibilitySpecFixture
+
+  it 'selects inventory numbers recursively and excludes other issues without duplicating repeated selections' do
+    FileUtils.mkdir_p(File.join(@directory, 'legacy/1990s'))
+    legacy = modern_fixture('legacy/1990s/T-SP-OB.600-1995.docx')
+    modern = modern_fixture
+    modern_fixture('T-SP-OB.1164-2019.docx')
+    inventory = File.join(@directory, 'inventory.yaml')
+    output = File.join(@directory, 'report.yaml')
+    File.write(inventory, { 'inventory' => [{ 'number' => 600 }, { 'number' => 1163 }] }.to_yaml)
+
+    status = described_class.run(['--inventory', inventory, '--staging-dir', @directory,
+                                  '--out', output, '600', '1163', '600'])
+
+    expect(status).to eq(0)
+    report = YAML.safe_load_file(output)
+    expect(report.fetch('files').map { |entry| entry.fetch('path') }).to contain_exactly(legacy, modern)
+    expect(report.fetch('decades').keys).to contain_exactly('1990s', '2010s')
+  end
+
+  it 'rejects requested numbers missing from the inventory' do
+    modern_fixture
+    expect do
+      Backfill::Feasibility.build(@directory, inventory: [{ 'number' => 1163 }], numbers: [600, 1163])
+    end.to raise_error(ArgumentError, 'Numbers absent from inventory: 600')
+  end
+
+  it 'reports requested inventory numbers with no staged document instead of silently omitting them' do
+    modern_fixture
+    expect do
+      Backfill::Feasibility.build(@directory, inventory: [{ 'number' => 600 }, { 'number' => 1163 }], numbers: [600, 1163])
+    end.to raise_error(ArgumentError, 'No staged .doc or .docx for inventory numbers: 600')
+  end
+
+  it 'rejects mixed directory and number arguments' do
+    expect { described_class.options([@directory, '600']) }.to raise_error(ArgumentError, /Usage:/)
+  end
+end
+
+RSpec.describe Backfill::Feasibility do
+  include_context 'feasibility sample'
+  include FeasibilitySpecFixture
+
+  it 'retains slash, digit, star and closing-parenthesis marker variants in file and decade reports' do
+    tokens = %w[ADD/SUP ADD1 ADD* ADD)]
+    xml = tokens.map { |token| "<w:p><w:r><w:t>#{token} country</w:t></w:r></w:p>" }.join
+    write_docx(File.join(@directory, '1995.docx'), xml)
+
+    report = described_class.build(@directory)
+    file = report.fetch('files').first
+    expect(file.fetch('unknown_markers')).to eq(tokens.to_h { |token| [token, 1] })
+    expect(file.fetch('markers')).to eq('ADD' => 1, 'SUP' => 0, 'REP' => 0, 'LIR' => 0, 'MOD' => 0, 'DEL' => 0)
+    expect(report.fetch('decades').fetch('1990s').fetch('unknown_markers')).to eq(file.fetch('unknown_markers'))
+  end
+end

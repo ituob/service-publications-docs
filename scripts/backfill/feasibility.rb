@@ -8,7 +8,7 @@ module Backfill
   # Recovery measurements, not a verdict on transcription correctness.
   module Feasibility
     MARKERS = %w[ADD SUP REP LIR MOD DEL].freeze
-    MARKER_TOKEN = /\A((?:[A-Z]{2,4}|(?:#{MARKERS.join('|')})[A-Z]+)(?:-[a-zA-Z0-9]+)*)(?=\s|[.:;,(]|$)/
+    MARKER_TOKEN = /\A((?:[A-Z]{2,4}|(?:#{MARKERS.join('|')})[A-Z]+)(?:[^A-Za-z\s.:;,(][^\s.:;,(]*)?)(?=\s|[.:;,(]|$)/
     HEADINGS = ['GENERAL INFORMATION', 'AMENDMENTS', 'AMENDMENTS TO SERVICE PUBLICATIONS',
                 'SERVICE RESTRICTIONS', 'CALL-BACK', 'TELEPHONE SERVICE', 'TELEGRAM SERVICE'].freeze
     COUNTS = %w[paragraphs tables table_rows].freeze
@@ -30,21 +30,36 @@ module Backfill
       File.file?(path) && %w[.doc .docx].include?(File.extname(path).downcase)
     end
 
-    def build(directory, inventory: [])
-      files = staged_paths(directory).map { |path| measure(path, inventory) }
+    def selected_paths(directory, inventory, numbers)
+      if numbers
+        unknown = numbers - inventory.map { |entry| entry['number'] }
+        raise ArgumentError, "Numbers absent from inventory: #{unknown.join(', ')}" if unknown.any?
+      end
+      paths = staged_paths(directory)
+      return paths unless numbers
+
+      paths = paths.select { |path| numbers.include?(issue_number(File.basename(path))) }
+      missing = numbers - paths.map { |path| issue_number(File.basename(path)) }
+      raise ArgumentError, "No staged .doc or .docx for inventory numbers: #{missing.join(', ')}" if missing.any?
+
+      paths
+    end
+
+    def build(directory, inventory: [], numbers: nil)
+      files = selected_paths(directory, inventory, numbers).map { |path| measure(path, inventory) }
       decades = files.group_by { |entry| entry['decade'] }.transform_values { |entries| summarize(entries) }
       { 'files' => files, 'decades' => decades }
     end
 
     def issue_number(name)
-      return nil if name.match?(/\A(?:19|20)\d{2}-\d{2}(?:-\d{2})?\.docx?\z/i)
+      return nil if name.match?(/\A(?:19|20)\d{2}(?:-\d{2}(?:-\d{2})?)?\.docx?\z/i)
 
       number = name[/\bOB[.-](\d+)/i, 1] || name[/\A(\d+)(?:\D|$)/, 1]
       number&.to_i
     end
 
     def date_metadata(name, entry)
-      explicit = name[/(?<!\d)((?:19|20)\d{2})(?!\d)/, 1] unless name.match?(/\A\d+\.docx?\z/i)
+      explicit = name.sub(/\bOB[.-]\d+/i, '')[/(?<!\d)((?:19|20)\d{2})(?!\d)/, 1]
       year = explicit ? explicit.to_i : entry['expected_year']
       { 'year' => year, 'year_source' => explicit ? 'filename' : entry.fetch('year_source', 'unknown'),
         'decade' => year ? "#{year / 10 * 10}s" : 'unknown' }

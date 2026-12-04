@@ -9,6 +9,8 @@ The harness recursively measures both formats; it does not download issues.
 Use names such as `600.doc` or `T-SP-OB.600-1995.doc` to identify issues.
 A four-digit year in a dated filename takes precedence over the inventory's
 `expected_year`; the report retains `year_source`, including `estimated`.
+Bare filenames from `1900.docx` through `2099.docx` (also `.doc`) denote years.
+Use an explicit `OB.` prefix for issue numbers in that range, such as `OB.1995.docx`.
 Unidentified or undated files stay in an `unknown` decade bucket.
 
 [source,sh]
@@ -16,7 +18,17 @@ Unidentified or undated files stay in an `unknown` decade bucket.
 bundle exec ruby scripts/backfill_feasibility.rb /path/to/staged/sample
 # Optional alternate inventory and report destinations:
 bundle exec ruby scripts/backfill_feasibility.rb --inventory docs/backfill/inventory.yaml --out /tmp/feasibility.yaml /path/to/staged/sample
+# Select inventory numbers from itu-ob-data/reference-docs, including legacy/:
+bundle exec ruby scripts/backfill_feasibility.rb 600 1163
+# Search a different staging directory for the selected numbers:
+bundle exec ruby scripts/backfill_feasibility.rb --staging-dir /path/to/staged/sample 600 1163
 ----
+
+Number selection requires every number to exist in the inventory and to have
+at least one staged `.doc` or `.docx`; missing numbers cause an explicit error.
+All matching files are measured, including multiple formats or languages.
+`BACKFILL_STAGING_ROOT` overrides the default search directory, and
+`--staging-dir` overrides that environment variable. Selection never downloads files.
 
 The default output is `docs/backfill/feasibility-report.yaml`.
 Regenerate it with the command above; do not edit it by hand.
@@ -38,9 +50,11 @@ TELEPHONE SERVICE and TELEGRAM SERVICE. These are counted in paragraphs and cell
 Marker candidates start a paragraph or cell line and end at whitespace,
 punctuation (`. : ; , (`), or the end of the line.
 The harness looks for two to four uppercase letters, or a known marker
-with an uppercase suffix. It also keeps hyphenated suffixes on these tokens.
+with an uppercase suffix. It also keeps non-letter suffixes on these tokens,
+including hyphens, slashes, digits, stars and closing parentheses.
 Plain ADD/SUP/REP/LIR/MOD/DEL are counted separately. Other candidates,
-including `ADD-x` and `ADDED`, appear in `unknown_markers` for human inspection.
+including `ADD-x`, `ADDED`, `ADD/SUP`, `ADD1`, `ADD*` and `ADD)`, appear
+in `unknown_markers` for human inspection.
 Recognized headings are excluded.
 This heuristic can include acronyms and miss embedded markers; counts alone
 are not a transcription-quality verdict. Decade totals include successful
