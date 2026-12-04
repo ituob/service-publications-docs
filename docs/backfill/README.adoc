@@ -66,17 +66,22 @@ holdings) are the secondary source.
 `docs/backfill/refs-holdings.json` is a snapshot of the OB issue files held in
 `service-publications-refs`. It is produced, not edited by hand.
 
-. Clone `https://github.com/ituob/service-publications-refs` and note its path.
+. Clone the refs repository:
++
+[source,sh]
+----
+git clone https://github.com/ituob/service-publications-refs ~/ituob/service-publications-refs
+----
 . From the root of this repository, import the OB-issues sha256 manifest:
 +
 [source,sh]
 ----
-SERVICE_PUBLICATIONS_REFS_ROOT=/path/to/service-publications-refs \
-  ruby scripts/backfill/import_refs_holdings.rb MANIFEST_PATH
+SERVICE_PUBLICATIONS_REFS_ROOT=~/ituob/service-publications-refs \
+  ruby scripts/backfill/import_refs_holdings.rb <OB-issues manifest path, relative to the refs root>
 ----
 +
-`MANIFEST_PATH` is relative to the refs checkout. An optional second argument
-overrides the output file.
+The manifest path is relative to the refs checkout. An optional second
+argument overrides the output file.
 . Regenerate the inventory:
 +
 [source,sh]
@@ -84,7 +89,8 @@ overrides the output file.
 ruby scripts/build_backfill_inventory.rb
 ----
 
-`refs_commit` in the snapshot is the `HEAD` of the refs checkout, and the
+`refs_commit` in the snapshot is the `HEAD` of the refs checkout
+(`git rev-parse HEAD`), and the
 manifest is read from that commit, not from the working tree.
 
 When the snapshot is present, the generator uses it together with
