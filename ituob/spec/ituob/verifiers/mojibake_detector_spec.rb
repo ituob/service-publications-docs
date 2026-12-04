@@ -1,9 +1,18 @@
 # frozen_string_literal: true
 
 require 'spec_helper'
+require 'open3'
 require 'ituob/verifiers/mojibake_detector'
 
 RSpec.describe Ituob::Verifiers::MojibakeDetector do
+  it 'autoloads from the gem entry point' do
+    script = "require 'ituob'; Ituob::Verifiers::MojibakeDetector"
+    lib = File.expand_path('../../../lib', __dir__)
+    _, stderr, status = Open3.capture3(RbConfig.ruby, "-I#{lib}", '-e', script)
+
+    expect(status).to be_success, stderr
+  end
+
   it 'reports double-decoded punctuation and C1 controls at their nested paths' do
     patch = { 'data' => ['Optusâ€™', { 'name' => "Optus\u0092" }] }
     result = described_class.new(patch: patch).verify
@@ -24,6 +33,14 @@ RSpec.describe Ituob::Verifiers::MojibakeDetector do
   it 'passes clean text including accents, punctuation, and NBSP' do
     patch = { 'data' => ["Optus’ réseau — São Paulo, Ângela\u00A0Silva", 'Αθήνα', nil, 42] }
     expect(described_class.new(patch: patch).verify).to be_passed
+  end
+end
+
+RSpec.describe Ituob::Verifiers::MojibakeDetector, 'clean typography' do
+  ['„Fuß“', 'Gruß…', 'BÖ° x', 'PERÚ’s operators', '“café…”', '«ÉTÉ»'].each do |text|
+    it "accepts #{text}" do
+      expect(described_class.new(patch: { 'text' => text }).verify.errors).to be_empty
+    end
   end
 end
 

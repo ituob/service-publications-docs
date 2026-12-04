@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require 'spec_helper'
+require 'open3'
 require 'ituob/legacy/text_cleanup'
 
 RSpec.describe Ituob::Legacy::TextCleanup do
@@ -51,5 +52,15 @@ RSpec.describe Ituob::Legacy::TextCleanup, 'invalid or non-UTF-8 input' do
       expect(text.bytes).to eq(original.bytes)
       expect(text.encoding).to eq(original.encoding)
     end
+  end
+end
+
+RSpec.describe Ituob::Legacy::TextCleanup, 'loading' do
+  it 'autoloads from the gem entry point' do
+    script = "require 'ituob'; Ituob::Legacy::TextCleanup"
+    lib = File.expand_path('../../../lib', __dir__)
+    _, stderr, status = Open3.capture3(RbConfig.ruby, "-I#{lib}", '-e', script)
+
+    expect(status).to be_success, stderr
   end
 end
