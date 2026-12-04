@@ -43,3 +43,15 @@ RSpec.describe Ituob::Verifiers::MojibakeDetector, 'NBSP in patch text' do
     )
   end
 end
+
+RSpec.describe Ituob::Verifiers::MojibakeDetector, 'invalid UTF-8' do
+  it 'reports invalid UTF-8 and continues checking the patch' do
+    patch = { 'data' => ["bad\xFF", 'Optusâ€™'] }
+    result = described_class.new(patch: patch).verify
+
+    expect(result.errors).to contain_exactly(
+      '$["data"][0]: invalid UTF-8',
+      "$[\"data\"][1]: possible mojibake #{'â€™'.dump}"
+    )
+  end
+end

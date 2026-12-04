@@ -49,6 +49,15 @@ module Ituob
         end
       end
 
+      def scan_string(value, path, errors)
+        unless value.valid_encoding?
+          errors << "#{path}: invalid #{value.encoding.name}"
+          return
+        end
+
+        value.scan(MOJIBAKE) { |match| errors << "#{path}: possible mojibake #{match.dump}" }
+      end
+
       def scan(value, path, errors)
         case value
         when Hash
@@ -56,7 +65,7 @@ module Ituob
         when Array
           value.each_with_index { |child, index| scan(child, "#{path}[#{index}]", errors) }
         when String
-          value.scan(MOJIBAKE) { |match| errors << "#{path}: possible mojibake #{match.dump}" }
+          scan_string(value, path, errors)
         end
       end
     end
