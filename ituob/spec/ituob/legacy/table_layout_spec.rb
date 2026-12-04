@@ -45,7 +45,7 @@ RSpec.describe Ituob::Legacy::TableLayout do # rubocop:disable Metrics/BlockLeng
   end
 
   it 'rejects issues outside the registered profile' do
-    [566, 707].each do |number|
+    [566, 955].each do |number|
       expect { described_class.read(document, issue_number: number) }
         .to raise_error(ArgumentError, "No table layout for issue #{number}")
     end
