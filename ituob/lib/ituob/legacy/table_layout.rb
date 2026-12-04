@@ -6,7 +6,7 @@ module Ituob
   module Legacy
     # Identify legacy tables by their printed headers and issue range.
     class TableLayout # rubocop:disable Metrics/ClassLength
-      Profile = Struct.new(:issues, :headers, :required, :legend)
+      Profile = Struct.new(:issues, :headers, :required, :legend, :spanning)
       Table = Struct.new(:register, :header, :rows, :action, :position, :country, keyword_init: true) do
         def append(cells)
           unless cells.size == header.size
@@ -40,12 +40,12 @@ module Ituob
 
       @profiles = []
 
-      def self.register(issues, headers:, required:, legend:)
+      def self.register(issues, headers:, required:, legend:, spanning: {})
         if @profiles.any? { |profile| profile.issues.cover?(issues.begin) || issues.cover?(profile.issues.begin) }
           raise ArgumentError, "Overlapping legacy issue range: #{issues}"
         end
 
-        @profiles << Profile.new(issues, headers, required, legend)
+        @profiles << Profile.new(issues, headers, required, legend, spanning)
       end
 
       def self.read(document, issue_number:)
@@ -70,10 +70,17 @@ module Ituob
         @position = nil
         @table = nil
         document.paragraphs.each { |paragraph| paragraph.each_line { |line| consume(line.strip) } }
-        @tables.reject { |table| table.rows.empty? }
+        finished_tables
       end
 
       private
+
+      def finished_tables
+        @tables.reject { |table| table.rows.empty? }.each do |table|
+          columns = @profile.spanning.fetch(table.register, [])
+          RowspanFiller.fill(table.rows, header: table.header, columns: columns) unless columns.empty?
+        end
+      end
 
       def consume(line)
         return if ignored_line?(line)
