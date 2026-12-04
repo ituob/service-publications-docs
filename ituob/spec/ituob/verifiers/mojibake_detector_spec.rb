@@ -37,7 +37,12 @@ RSpec.describe Ituob::Verifiers::MojibakeDetector do
 end
 
 RSpec.describe Ituob::Verifiers::MojibakeDetector, 'clean typography' do
-  ['„Fuß“', 'Gruß…', 'BÖ° x', 'PERÚ’s operators', '“café…”', '«ÉTÉ»'].each do |text|
+  [
+    '„Fuß“', 'Gruß…', 'BÖ° x', 'PERÚ’s operators', '“café…”', '«ÉTÉ»',
+    'PERÚ–CHILE', 'ÉTÉ—', 'Ø–',
+    '‘café’…', '“café”—then', 'é’’',
+    '2×±3', '×²', 'Ö©', 'É¹', 'Ç‘', 'Ü‘'
+  ].each do |text|
     it "accepts #{text}" do
       expect(described_class.new(patch: { 'text' => text }).verify.errors).to be_empty
     end

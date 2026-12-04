@@ -22,15 +22,17 @@ module Ituob
       # Allow accented capitals before NBSP in prose, except for Â and Ã:
       # those pairs are common misreads of NBSP and à, respectively.
       non_nbsp_continuation = misread_bytes((0x80..0xBF).to_a - [0xA0])
-      # These punctuation endings can follow a letter in clean prose and
-      # also happen to decode from continuation bytes. Keep the common
-      # Latin mojibake leads Â and Ã eligible for two-byte matches.
-      prose_ending = /[’“”»…°]/
+      # Punctuation, symbols and superscript numbers can be literal text
+      # after a letter or multiplication sign. Keep Â and Ã eligible
+      # because they commonly lead misread Latin text.
+      literal_pair = /(?![ÂÃ])[\p{L}×][\p{P}\p{S}\p{N}]/
+      # Quotes, dashes and ellipses can appear together after a word.
+      literal_punctuation = /\p{L}\p{P}{2}/
       MOJIBAKE = Regexp.union(
         /[\u0080-\u009F\uFFFD]/,
         /[ÂÃ]\u00A0/,
-        /(?!(?![ÂÃ])\p{L}#{prose_ending})#{misread_bytes(0xC2..0xDF)}#{non_nbsp_continuation}/,
-        /(?!\p{L}…[’“”»])#{misread_bytes(0xE0..0xEF)}#{continuation}{2}/,
+        /(?!#{literal_pair})#{misread_bytes(0xC2..0xDF)}#{non_nbsp_continuation}/,
+        /(?!#{literal_punctuation})#{misread_bytes(0xE0..0xEF)}#{continuation}{2}/,
         /#{misread_bytes(0xF0..0xF4)}#{continuation}{3}/
       ).freeze
 
