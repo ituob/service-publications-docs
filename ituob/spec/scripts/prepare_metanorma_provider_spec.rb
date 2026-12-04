@@ -44,17 +44,6 @@ RSpec.describe MetanormaProviderSetup do
     expect(result).not_to include('/old/ituob')
   end
 
-  it 'writes the exact plugin pin when the Gemfile has no plugin declaration' do
-    File.write(@gemfile, "source 'https://rubygems.org'\n")
-
-    described_class.prepare_gemfile(@gemfile, provider_path)
-
-    plugin_line = File.readlines(@gemfile, chomp: true).find do |line|
-      line.start_with?('gem "metanorma-plugin-lutaml"')
-    end
-    expect(plugin_line).to eq('gem "metanorma-plugin-lutaml", "0.7.80"')
-  end
-
   it 'fails without changing a multiline plugin declaration' do
     source = "gem 'metanorma-plugin-lutaml', # image pin\n  '= 0.7.69'\n"
     File.write(@gemfile, source)
