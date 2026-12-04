@@ -8,6 +8,7 @@ module Backfill
   # Recovery measurements, not a verdict on transcription correctness.
   module Feasibility
     MARKERS = %w[ADD SUP REP LIR MOD DEL].freeze
+    NON_MARKERS = %w[ITU THE].freeze
     MARKER_TOKEN = /\A((?:[A-Z]{2,4}|(?:#{MARKERS.join('|')})[A-Z]+)(?:[^A-Za-z\s.:;,(][^\s.:;,(]*)?)(?=\s|[.:;,(]|$)/
     HEADINGS = ['GENERAL INFORMATION', 'AMENDMENTS', 'AMENDMENTS TO SERVICE PUBLICATIONS',
                 'SERVICE RESTRICTIONS', 'CALL-BACK', 'TELEPHONE SERVICE', 'TELEGRAM SERVICE'].freeze
@@ -83,7 +84,7 @@ module Backfill
     def marker_tokens(lines)
       lines.reject { |line| HEADINGS.include?(line.upcase) }.filter_map do |line|
         line[MARKER_TOKEN, 1]
-      end
+      end.reject { |token| NON_MARKERS.include?(token) }
     end
 
     def text_counts(document)

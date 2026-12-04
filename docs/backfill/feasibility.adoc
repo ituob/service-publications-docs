@@ -56,6 +56,7 @@ Plain ADD/SUP/REP/LIR/MOD/DEL are counted separately. Other candidates,
 including `ADD-x`, `ADDED`, `ADD/SUP`, `ADD1`, `ADD*` and `ADD)`, appear
 in `unknown_markers` for human inspection.
 Recognized headings are excluded.
+Common words that are not markers (ITU, THE) are excluded too; add others to NON_MARKERS after inspecting a live run.
 This heuristic can include acronyms and miss embedded markers; counts alone
 are not a transcription-quality verdict. Decade totals include successful
 files only, with failed-file counts alongside them.

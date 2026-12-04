@@ -285,4 +285,15 @@ RSpec.describe Backfill::Feasibility do
     expect(file.fetch('markers')).to eq('ADD' => 1, 'SUP' => 0, 'REP' => 0, 'LIR' => 0, 'MOD' => 0, 'DEL' => 0)
     expect(report.fetch('decades').fetch('1990s').fetch('unknown_markers')).to eq(file.fetch('unknown_markers'))
   end
+
+  it 'excludes bare ITU and THE without affecting known marker counts or other unknown tokens' do
+    path = File.join(@directory, '1995.docx')
+    paragraphs = ['ITU something', 'THE end', 'XYZ country']
+    xml = paragraphs.map { |line| "<w:p><w:r><w:t>#{line}</w:t></w:r></w:p>" }.join
+    write_docx(path, xml)
+
+    file = described_class.build(@directory).fetch('files').first
+    expect(file.fetch('unknown_markers')).to eq('XYZ' => 1)
+    expect(file.fetch('markers')).to eq('ADD' => 1, 'SUP' => 0, 'REP' => 0, 'LIR' => 0, 'MOD' => 0, 'DEL' => 0)
+  end
 end
