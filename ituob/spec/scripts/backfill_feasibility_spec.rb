@@ -137,3 +137,27 @@ RSpec.describe Backfill::Feasibility do
     expect(report['files'].last['unknown_markers']).to eq('XYZ' => 1)
   end
 end
+
+RSpec.describe Backfill::Feasibility do
+  include_context 'feasibility sample'
+  include FeasibilitySpecFixture
+
+  it 'takes the year from a date-only filename without assigning an issue number' do
+    modern_fixture('2019-05.docx')
+    report = described_class.build(@directory)
+
+    expect(report.fetch('files').first).to include(
+      'number' => nil, 'year' => 2019, 'year_source' => 'filename', 'decade' => '2010s'
+    )
+  end
+
+  it 'ignores Word lock files when reporting a staged sample through the CLI' do
+    docx = modern_fixture
+    File.write(File.join(@directory, '~$lock.docx'), 'Word owner data')
+    output = File.join(@directory, 'report.yaml')
+
+    expect(BackfillFeasibility.run(['--out', output, @directory])).to eq(0)
+    files = YAML.safe_load_file(output).fetch('files')
+    expect(files.map { |entry| entry.fetch('path') }).to eq([docx])
+  end
+end

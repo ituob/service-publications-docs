@@ -24,6 +24,8 @@ module Backfill
     end
 
     def supported?(path)
+      return false if File.basename(path).start_with?('~$')
+
       File.file?(path) && %w[.doc .docx].include?(File.extname(path).downcase)
     end
 
@@ -34,6 +36,8 @@ module Backfill
     end
 
     def issue_number(name)
+      return nil if name.match?(/\A(?:19|20)\d{2}-\d{2}(?:-\d{2})?\.docx?\z/i)
+
       number = name[/\bOB[.-](\d+)/i, 1] || name[/\A(\d+)(?:\D|$)/, 1]
       number&.to_i
     end
