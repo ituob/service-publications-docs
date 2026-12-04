@@ -26,5 +26,7 @@ Ituob::Legacy::TableLayout.register(
     }
   },
   required: { e118: %i[country company iin], ispc: %i[ispc name operator] },
+  # Estimated until c6 assesses the source layouts; the reassembler only acts when a header group repeats on one line.
+  multi_column: %i[e118],
   legend: /\A(?:[A-Z]{2,5}\s*:|Codes de points|C[oó]digos de puntos|[_-]{3,}\z|\*)/i
 )

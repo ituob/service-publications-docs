@@ -3,6 +3,7 @@
 module Ituob
   # Layouts and amendment parsing for Bulletins published before the DOCX corpus.
   module Legacy
+    autoload :MultiColumnReassembler, 'ituob/legacy/multi_column_reassembler'
     autoload :TableLayout, 'ituob/legacy/table_layout'
     autoload :AmendmentAdapter, 'ituob/legacy/amendment_adapter'
   end
