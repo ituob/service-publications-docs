@@ -33,15 +33,19 @@ module Backfill
 
     def parse_jsonl(io, path)
       holdings = io.each_line.with_index(1).each_with_object({}) do |(line, line_number), result|
-        next if line.strip.empty?
-
         issue, file, sha256 = parse_jsonl_row(line, path, line_number)
+        next unless issue
+
         (result[issue] ||= {})[file] = sha256
       end
       holdings.sort.to_h.transform_values { |files| files.sort.to_h }
     end
 
     def parse_jsonl_row(line, path, line_number)
+      line = line.dup.force_encoding(Encoding::UTF_8)
+      raise ArgumentError, "#{path}:#{line_number}: invalid manifest row" unless line.valid_encoding?
+      return if line.strip.empty?
+
       row = JSON.parse(line)
       return [row['issue'], row['file'], row['sha256'].downcase] if valid_jsonl_row?(row)
 

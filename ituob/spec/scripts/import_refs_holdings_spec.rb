@@ -20,6 +20,7 @@ end
 RSpec.describe Backfill::RefsHoldings, 'invalid JSON Lines rows' do
   [
     '{', 'null', '[]',
+    "{\"issue\":600,\"file\":\"a\xFF\",\"sha256\":\"#{'a' * 64}\"}",
     { issue: '600', file: 'synthetic.pdf', sha256: 'a' * 64 },
     { issue: 600.0, file: 'synthetic.pdf', sha256: 'a' * 64 },
     { file: 'synthetic.pdf', sha256: 'a' * 64 },
