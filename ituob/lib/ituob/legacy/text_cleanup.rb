@@ -29,11 +29,16 @@ module Ituob
       LEGACY_CHARACTERS = Regexp.union(REPLACEMENTS.keys).freeze
 
       def self.clean(text)
-        unless text.encoding == Encoding::UTF_8 && text.valid_encoding?
-          raise ArgumentError, "expected valid UTF-8 text, got #{text.encoding.name}"
-        end
+        utf8 = case text.encoding
+               when Encoding::UTF_8 then text
+               when Encoding::BINARY then text.dup.force_encoding(Encoding::UTF_8)
+               else text.encode(Encoding::UTF_8) if text.valid_encoding?
+               end
+        raise ArgumentError, "invalid encoding (#{text.encoding.name})" unless utf8&.valid_encoding?
 
-        text.gsub(LEGACY_CHARACTERS, REPLACEMENTS)
+        utf8.gsub(LEGACY_CHARACTERS, REPLACEMENTS)
+      rescue EncodingError
+        raise ArgumentError, "invalid encoding (#{text.encoding.name})"
       end
     end
   end

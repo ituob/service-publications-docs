@@ -6,7 +6,7 @@ require 'pathname'
 require 'stringio'
 
 module Backfill
-  # Read OB file paths and digests from a sha256sum manifest.
+  # Read OB file paths and digests from sha256sum or JSON Lines manifests.
   module RefsHoldings
     OUTPUT_PATH = 'docs/backfill/refs-holdings.json'
     ROW = %r{\A([0-9a-fA-F]{64}) [ *](?:\./)?(\S.*)\z}
@@ -19,6 +19,8 @@ module Backfill
     end
 
     def parse(io, path)
+      return parse_jsonl(io, path) if File.extname(path) == '.jsonl'
+
       rows = io.each_line.with_index(1)
       holdings = rows.each_with_object({}) do |(line, line_number), result|
         next if line.strip.empty?
@@ -27,6 +29,35 @@ module Backfill
         record_file(result, file, sha256)
       end
       holdings.transform_values { |files| files.sort.to_h }
+    end
+
+    def parse_jsonl(io, path)
+      holdings = io.each_line.with_index(1).each_with_object({}) do |(line, line_number), result|
+        issue, file, sha256 = parse_jsonl_row(line, path, line_number)
+        next unless issue
+
+        (result[issue] ||= {})[file] = sha256
+      end
+      holdings.sort.to_h.transform_values { |files| files.sort.to_h }
+    end
+
+    def parse_jsonl_row(line, path, line_number)
+      line = line.dup.force_encoding(Encoding::UTF_8)
+      raise ArgumentError, "#{path}:#{line_number}: invalid manifest row" unless line.valid_encoding?
+      return if line.strip.empty?
+
+      row = JSON.parse(line)
+      return [row['issue'], row['file'], row['sha256'].downcase] if valid_jsonl_row?(row)
+
+      raise ArgumentError, "#{path}:#{line_number}: invalid manifest row"
+    rescue JSON::ParserError
+      raise ArgumentError, "#{path}:#{line_number}: invalid manifest row"
+    end
+
+    def valid_jsonl_row?(row)
+      row.is_a?(Hash) && row['issue'].is_a?(Integer) &&
+        row['file'].is_a?(String) && !row['file'].empty? &&
+        row['sha256'].is_a?(String) && /\A[0-9a-fA-F]{64}\z/.match?(row['sha256'])
     end
 
     def import(root, manifest, output)

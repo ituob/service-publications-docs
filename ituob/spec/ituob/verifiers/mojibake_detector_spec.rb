@@ -80,7 +80,7 @@ RSpec.describe Ituob::Verifiers::MojibakeDetector, 'invalid UTF-8' do
     result = described_class.new(patch: patch).verify
 
     expect(result.errors).to contain_exactly(
-      '$["data"][0]: invalid UTF-8',
+      '$["data"][0]: invalid encoding (UTF-8)',
       "$[\"data\"][1]: possible mojibake #{'â€™'.dump}"
     )
   end
@@ -93,26 +93,55 @@ RSpec.describe Ituob::Verifiers::MojibakeDetector, 'non-UTF-8 input' do
     'café'.encode(Encoding::UTF_16LE),
     'plain text'.encode(Encoding::US_ASCII)
   ].each do |text|
-    it "reports #{text.encoding.name} values and continues checking the patch" do
+    it "accepts #{text.encoding.name} values and continues checking the patch" do
       original = text.dup
       result = described_class.new(patch: { 'data' => [text, 'Optusâ€™'] }).verify
 
       expect(result).not_to be_passed
       expect(result.errors).to contain_exactly(
-        "$[\"data\"][0]: expected UTF-8, got #{text.encoding.name}",
         "$[\"data\"][1]: possible mojibake #{'â€™'.dump}"
       )
       expect(text.bytes).to eq(original.bytes)
       expect(text.encoding).to eq(original.encoding)
     end
 
-    it "reports #{text.encoding.name} keys and still checks their values" do
+    it "accepts #{text.encoding.name} keys and still checks their values" do
       result = described_class.new(patch: { text => 'Optusâ€™' }).verify
 
       expect(result.errors).to contain_exactly(
-        "$ (key): expected UTF-8, got #{text.encoding.name}",
         "$[#{text.inspect}]: possible mojibake #{'â€™'.dump}"
       )
     end
+  end
+end
+
+RSpec.describe Ituob::Verifiers::MojibakeDetector, 'encoding conversion' do
+  it 'detects mojibake after transcoding a labelled string' do
+    text = 'Optusâ€™'.encode(Encoding::UTF_16LE)
+
+    expect(described_class.new(patch: text).verify.errors)
+      .to contain_exactly("$: possible mojibake #{'â€™'.dump}")
+  end
+
+  ["\xFF".b, "\x81".dup.force_encoding(Encoding::Windows_1252)].each do |text|
+    it "reports #{text.encoding.name} when conversion fails" do
+      expect(described_class.new(patch: text).verify.errors)
+        .to contain_exactly("$: invalid encoding (#{text.encoding.name})")
+    end
+  end
+end
+
+RSpec.describe Ituob::Verifiers::MojibakeDetector, 'CP1252 round trip' do
+  ['œ', '…'].each do |source|
+    it "detects a misread #{source}" do
+      misread = source.dup.force_encoding(Encoding::Windows_1252).encode(Encoding::UTF_8)
+
+      expect(described_class.new(patch: misread).verify.errors)
+        .to contain_exactly("$: possible mojibake #{misread.dump}")
+    end
+  end
+
+  it 'accepts text when the full candidate cannot decode as UTF-8' do
+    expect(described_class.new(patch: 'Ã©©').verify.errors).to be_empty
   end
 end

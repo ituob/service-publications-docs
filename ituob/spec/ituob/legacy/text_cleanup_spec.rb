@@ -36,21 +36,28 @@ RSpec.describe Ituob::Legacy::TextCleanup do
   end
 end
 
-RSpec.describe Ituob::Legacy::TextCleanup, 'invalid or non-UTF-8 input' do
+RSpec.describe Ituob::Legacy::TextCleanup, 'non-UTF-8 input' do
   [
     "caf\xC3\xA9".b,
     "caf\xE9".dup.force_encoding(Encoding::Windows_1252),
     'café'.encode(Encoding::UTF_16LE),
-    'plain text'.encode(Encoding::US_ASCII),
-    "a\xFF"
+    'plain text'.encode(Encoding::US_ASCII)
   ].each do |text|
-    it "clearly rejects #{text.encoding.name} input #{text.dump}" do
+    it "converts #{text.encoding.name} to UTF-8" do
       original = text.dup
 
-      expect { described_class.clean(text) }
-        .to raise_error(ArgumentError, "expected valid UTF-8 text, got #{text.encoding.name}")
+      cleaned = described_class.clean(text)
+      expect(cleaned).to eq(text.b.ascii_only? ? 'plain text' : 'café')
+      expect(cleaned.encoding).to eq(Encoding::UTF_8)
       expect(text.bytes).to eq(original.bytes)
       expect(text.encoding).to eq(original.encoding)
+    end
+  end
+
+  ["a\xFF", "\xFF".b, "\x81".dup.force_encoding(Encoding::Windows_1252)].each do |text|
+    it "names #{text.encoding.name} when conversion fails" do
+      expect { described_class.clean(text) }
+        .to raise_error(ArgumentError, "invalid encoding (#{text.encoding.name})")
     end
   end
 end
