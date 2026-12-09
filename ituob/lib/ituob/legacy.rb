@@ -8,6 +8,5 @@ module Ituob
     autoload :TableLayout, 'ituob/legacy/table_layout'
     autoload :RowspanFiller, 'ituob/legacy/rowspan_filler'
     autoload :AmendmentAdapter, 'ituob/legacy/amendment_adapter'
-    autoload :TextCleanup, 'ituob/legacy/text_cleanup'
   end
 end

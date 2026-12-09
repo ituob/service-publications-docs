@@ -52,9 +52,6 @@ module Ituob
   # Invariant checks producing structured VerificationResults.
   autoload :Verifiers, 'ituob/verifiers'
 
-  # Cleanup of decoded legacy document text.
-  autoload :Legacy, 'ituob/legacy'
-
   # Rendered-output comparisons (deployed vs new HTML).
   autoload :Auditors, 'ituob/auditors'
 
