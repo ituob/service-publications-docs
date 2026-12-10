@@ -68,13 +68,13 @@ RSpec.describe Backfill::Feasibility do
     docx = modern_fixture
     File.write(File.join(@directory, '600.doc'), 'conversion stub')
     converted = Ituob::SourceDocuments::DocxReader.read(docx)
-    converted.conversion = :soffice
+    converted.conversion = :antiword
     allow(Ituob::SourceDocuments::LegacyDocConverter).to receive_messages(available?: true, read: converted)
     report = described_class.build(@directory, inventory: [{ 'number' => 600, 'expected_year' => 2011,
                                                              'year_source' => 'estimated' }])
-    expect(report['files'].first).to include('conversion_path' => 'soffice', 'year_source' => 'estimated')
+    expect(report['files'].first).to include('conversion_path' => 'antiword', 'year_source' => 'estimated')
     expect(report['decades']['2010s']).to include('files' => 2, 'paragraphs' => 18, 'tables' => 2,
-                                                  'conversion_paths' => { 'soffice' => 1, 'docx' => 1 })
+                                                  'conversion_paths' => { 'antiword' => 1, 'docx' => 1 })
   end
 end
 
@@ -84,10 +84,10 @@ RSpec.describe Backfill::Feasibility do
 
   it 'records paragraph-only fallback and keeps undated files in an unknown bucket' do
     File.write(File.join(@directory, 'legacy.doc'), 'conversion stub')
-    document = Ituob::SourceDocuments::Document.new(paragraphs: ['ADD entry'], tables: [], conversion: :textutil)
+    document = Ituob::SourceDocuments::Document.new(paragraphs: ['ADD entry'], tables: [], conversion: :antiword)
     allow(Ituob::SourceDocuments::DocReader).to receive(:read).and_return(document)
     report = described_class.build(@directory)
-    expect(report['files'].first).to include('conversion_path' => 'textutil', 'tables' => 0, 'decade' => 'unknown')
+    expect(report['files'].first).to include('conversion_path' => 'antiword', 'tables' => 0, 'decade' => 'unknown')
     expect(report['decades']['unknown']['markers']['ADD']).to eq(1)
   end
 end
@@ -134,7 +134,7 @@ RSpec.describe Backfill::Feasibility do
                                                              'year_source' => 'estimated' }])
     legacy = report['files'].first
     expect(legacy).to include('status' => 'ok', 'paragraphs' => 1, 'tables' => 1, 'table_rows' => 2,
-                              'conversion_path' => 'soffice', 'decade' => '1990s')
+                              'conversion_path' => 'antiword', 'decade' => '1990s')
     expect(report['files'].last['markers']['ADD']).to eq(2)
     expect(report['files'].last['unknown_markers']).to eq('XYZ' => 1)
   end

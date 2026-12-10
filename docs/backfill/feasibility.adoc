@@ -36,11 +36,11 @@ No live report is committed before the sample is available.
 A failed conversion is recorded with its error and causes exit status 1;
 successful files still appear in the report. Empty samples are rejected.
 
-`.doc` files use the c5 `DocReader`: LibreOffice preserves tables, while
-its macOS `textutil` fallback exposes paragraphs only. The report records
-`soffice`, `textutil`, or direct `docx` for each successful file and totals
-these paths per decade. A failed read has no successful conversion path.
-Do not interpret zero tables from `textutil` as evidence of a table-free source.
+`.doc` files use `DocReader` with antiword. Printed table lines appear in the
+paragraph count and do not contribute to the structured table or row counts.
+The report records `antiword` or direct `docx` for each successful file and
+totals these paths per decade. A failed read has no successful conversion path.
+See xref:conversion.adoc[Legacy Word conversion] for the comparison.
 
 Counts cover nonempty body paragraphs, tables and table rows.
 Headings are matched after trimming, collapsing repeated whitespace and ignoring case.

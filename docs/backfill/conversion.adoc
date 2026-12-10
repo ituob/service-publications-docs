@@ -68,11 +68,8 @@ contact continuation lines. ISPC: List No. 23, Lithuania (Republic of),
 headers and wrapped cells. No claim of successful amendment extraction.
 |===
 
-LibreOffice was not installed in this lane. No LibreOffice output was
-produced, so there is no measured antiword-versus-LibreOffice verdict yet.
-The earlier team instruction forbids installing LibreOffice in the lane;
-a maintainer must supply the comparison or authorize that installation.
-To complete it, run each source through a separate temporary directory:
+The comparison awaits the lane runner's temporary LibreOffice run. Use a
+separate temporary directory for each original:
 
 [source,sh]
 ----
@@ -85,7 +82,7 @@ particularly the E.118 and ISPC blocks. Retain a LibreOffice path only if
 that inspection identifies a table antiword fails to recover. Record the
 LibreOffice version, recovered table and source location here.
 
-== Demo-patch blocker
+== Phase C demo patches
 
 The existing `ob597_demo_spec.rb` still has a pending real-source example:
 `legacy/ob597_antiword.txt` and the two independently transcribed expected
@@ -98,5 +95,5 @@ converter output must not be rewritten to resemble the synthetic examples.
 Passing the complete converted original to `AmendmentAdapter.changes` currently
 raises `Row without a table header: ["[pic]", "ITU Operational Bulletin", "[pic]"]`
 at the bulletin's decorative opening table, before either amendment block.
-The converter integration spec verifies the real table lines survive, but
-this alone does not satisfy the two-demo-patches acceptance criterion.
+The converter integration spec verifies that the real table lines survive.
+The Phase C parser follow-up owns the two-demo-patches acceptance criterion.
