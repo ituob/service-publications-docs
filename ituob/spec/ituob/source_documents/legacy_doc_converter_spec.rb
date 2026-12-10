@@ -3,6 +3,9 @@
 require 'spec_helper'
 
 RSpec.describe Ituob::SourceDocuments::LegacyDocConverter do
+  # Regenerate from the repo root: textutil -convert doc -output ituob/spec/fixtures/legacy_doc/paragraph_and_table.doc ituob/spec/fixtures/legacy_doc/paragraph_and_table.html
+  let(:fixture) { File.expand_path('../../fixtures/legacy_doc/paragraph_and_table.doc', __dir__) }
+
   describe '.read (Open3 stubbed)' do
     let(:docx_document) do
       Ituob::SourceDocuments::Document.new(source_path: '/tmp/x.docx', paragraphs: ['Para'], tables: [])
@@ -57,6 +60,19 @@ RSpec.describe Ituob::SourceDocuments::LegacyDocConverter do
 
       expect { described_class.read('/data/issue.doc') }
         .to raise_error(described_class::ConversionError)
+    end
+  end
+
+  describe 'converting the Word 97 fixture', if: described_class.available? do
+    it 'keeps the paragraph and the table rows' do
+      # Exercise the soffice fallback even when antiword is installed.
+      allow(Ituob::SourceDocuments::AntiwordConverter).to receive(:available?).and_return(false)
+
+      document = Ituob::SourceDocuments::DocReader.read(fixture)
+
+      expect(document.conversion).to eq(:soffice)
+      expect(document.paragraphs).to include('Operational Bulletin legacy fixture.')
+      expect(document.tables.first.rows.map(&:cells)).to eq([%w[Country Code], %w[Ruritania 999]])
     end
   end
 end

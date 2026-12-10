@@ -123,6 +123,30 @@ RSpec.describe Backfill::Feasibility do
   include_context 'feasibility sample'
   include FeasibilitySpecFixture
 
+  it 'measures the c5 Word 97 fixture alongside a modern docx through live LibreOffice' do
+    fixture = File.expand_path('../fixtures/legacy_doc/paragraph_and_table.doc', __dir__)
+    skip 'c5 Word 97 fixture must be generated with textutil first' unless File.file?(fixture)
+    skip 'LibreOffice is not installed' unless Ituob::SourceDocuments::LegacyDocConverter.available?
+
+    # Exercise the soffice fallback even when antiword is installed.
+    allow(Ituob::SourceDocuments::AntiwordConverter).to receive(:available?).and_return(false)
+
+    FileUtils.cp(fixture, File.join(@directory, '600.doc'))
+    modern_fixture
+    report = described_class.build(@directory, inventory: [{ 'number' => 600, 'expected_year' => 1995,
+                                                             'year_source' => 'estimated' }])
+    legacy = report['files'].first
+    expect(legacy).to include('status' => 'ok', 'paragraphs' => 1, 'tables' => 1, 'table_rows' => 2,
+                              'conversion_path' => 'soffice', 'decade' => '1990s')
+    expect(report['files'].last['markers']['ADD']).to eq(2)
+    expect(report['files'].last['unknown_markers']).to eq('XYZ' => 1)
+  end
+end
+
+RSpec.describe Backfill::Feasibility do
+  include_context 'feasibility sample'
+  include FeasibilitySpecFixture
+
   it 'measures the WinWord 2.0 issue 597 fixture through antiword alongside a modern docx' do
     skip 'antiword is not installed' unless Ituob::SourceDocuments::AntiwordConverter.available?
 
