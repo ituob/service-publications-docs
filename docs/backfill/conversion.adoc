@@ -4,7 +4,7 @@ Part of ituob/service-publications-docs#149.
 
 == Reader contract
 
-`DocReader` uses `antiword -m cp1252.txt -w 0 <absolute-source-path>`.
+`DocReader` prefers `antiword -m cp1252.txt -w 0 <absolute-source-path>`.
 Install antiword (including its mapping files) and put it on `PATH`.
 The explicit mapping makes the output independent of the process locale;
 `-w 0` avoids wrapping source paragraphs at the terminal width.
@@ -12,7 +12,7 @@ Stdout is read as binary, decoded from Windows-1252 to UTF-8, and passed
 through `Legacy::TextCleanup`. Undefined CP1252 bytes become U+FFFD for review.
 Stderr is kept separate from document text; antiword 0.37 warns about the
 five undefined entries in its bundled `cp1252.txt`, even on successful reads.
-A missing executable or failed conversion raises `ConversionError`.
+A failed antiword conversion raises `AntiwordConverter::ConversionError`.
 
 `Document#conversion` is `:antiword`. Nonempty output lines retain their
 leading spaces, tabs, table delimiters and cell spacing in `paragraphs`.
@@ -22,11 +22,11 @@ reports `antiword` and counts printed lines as paragraphs; zero structured
 tables or table rows does not establish that a source has no tables.
 DOCX input still uses `DocxReader` and its structured table counts.
 
-There is no textutil fallback: the task's WinWord 2.0 sources are only partly
-read by textutil. The runtime soffice conversion has also been removed for
-the requested antiword path. The 2026-12-10 decision permits this removal on
-the branch, but the PR must not merge until the comparison below records
-whether LibreOffice recovers any table antiword misses for each original.
+If antiword is unavailable, `DocReader` uses the existing headless soffice
+converter when installed. It reads the exported DOCX with `DocxReader`,
+retains structured tables, and records `:soffice`. If neither tool is
+installed, `DocReader` raises an error explaining how to install antiword.
+The WinWord 2.0 sources are only partly read by textutil.
 
 == Sources and fixture
 
@@ -100,30 +100,17 @@ warnings but did not resolve the conversion failure.
 `--headless --terminate_after_init` succeeded, so a successful startup alone
 does not demonstrate a working conversion in this environment.
 
-These failed attempts do not establish either table-comparison result.
-The merge prerequisite remains open: inspect successful LibreOffice DOCX
-exports alongside antiword's decoded text, particularly E.118 and ISPC,
-and record for each issue either "no table antiword misses" or the missing
-table and its source location. Retain a LibreOffice path only if that
-inspection identifies a table antiword fails to recover.
+A retry with fresh profiles, `SAL_USE_VCLPLUGIN=svp`, and the temporary
+fontconfig configuration again returned exit 1 and
+`Unspecified Application Error` for both originals and the plain-text
+control. None of the three attempts produced a DOCX.
 
-==== QA retry and TRIM disposition (2026-12-10)
-
-A fresh-session retry used the same LibreOffice 26.8.3.1 build with new
-per-input profiles, `SAL_USE_VCLPLUGIN=svp`, and the temporary fontconfig
-configuration. Both originals again exited 1 with `Unspecified Application
-Error` and produced no DOCX. The plain-text control also exited 1 with the
-same error and no DOCX. This is still an environment failure, not a
-file-specific conversion result; neither issue's comparison is complete.
-
-The documentation-text guard `conversion_evidence_spec.rb` was removed as
-required by the 2026-12-10 TRIM decision. Green converter specs do not close
-this evidence gate. To complete it, a working LibreOffice environment must
-first convert the plain-text control, then export the two hash-verified
-originals using the command above. Preserve the LibreOffice version,
-conversion logs and DOCX files for inspection against the antiword output.
-Record each issue's table-comparison result and the resulting converter
-decision here before merging; the soffice removal remains provisional.
+Under case (c) of the 2026-12-10 decision, the failed control means the
+LibreOffice comparison could not run. The branch keeps the soffice converter
+from main and ships antiword as the preferred reader. The lane runner will
+file the separate card “Compare LibreOffice with antiword on OB 597/718 and
+drop soffice if it recovers nothing.” The comparison therefore moves to
+that card.
 
 == Phase C demo patches
 

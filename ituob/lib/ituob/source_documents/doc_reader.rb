@@ -2,15 +2,17 @@
 
 module Ituob
   module SourceDocuments
-    # Read a legacy .doc file with antiword, retaining printed table lines
-    # for Legacy::TableLayout. Document#conversion records :antiword.
+    # Prefer antiword for legacy .doc files and retain soffice when antiword
+    # is unavailable. Document#conversion records which reader was used.
     class DocReader
       def self.read(path)
         new.read(path)
       end
 
       def read(path)
-        LegacyDocConverter.read(path)
+        return LegacyDocConverter.read(path) if !AntiwordConverter.available? && LegacyDocConverter.available?
+
+        AntiwordConverter.read(path)
       end
     end
   end

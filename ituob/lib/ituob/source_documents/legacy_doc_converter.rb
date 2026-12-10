@@ -1,16 +1,20 @@
 # frozen_string_literal: true
 
 require 'open3'
-require 'ituob/legacy'
+require 'tmpdir'
 
 module Ituob
   module SourceDocuments
-    # Read legacy .doc files, including WinWord 2.0, as cleaned UTF-8.
-    # Keep antiword's table lines in reading order for Legacy::TableLayout.
+    # Convert a legacy .doc file (Word 97-2003) to .docx with headless
+    # LibreOffice, then read it with DocxReader so tables are kept.
+    #
+    # The conversion runs in a tmpdir that also holds a throwaway
+    # LibreOffice profile, so parallel runs do not share a user profile
+    # lock. The tmpdir is removed whether the conversion succeeds or not.
     class LegacyDocConverter
       class ConversionError < StandardError; end
 
-      EXECUTABLE = 'antiword'
+      EXECUTABLE = 'soffice'
 
       def self.available?
         !executable_path.nil?
@@ -29,25 +33,33 @@ module Ituob
       end
 
       def read(path)
-        source = File.expand_path(path)
-        text = Legacy::TextCleanup.clean(convert(source))
-        Document.new(source_path: source, paragraphs: text.lines(chomp: true).reject { |line| line.strip.empty? },
-                     tables: [], conversion: :antiword)
+        Dir.mktmpdir('ituob-doc-') do |dir|
+          document = DocxReader.read(convert(path, dir))
+          document.source_path = File.expand_path(path)
+          document.conversion = :soffice
+          document
+        end
       end
 
       private
 
-      def convert(path)
-        output, error, status = Open3.capture3(EXECUTABLE, '-m', 'cp1252.txt', '-w', '0', path, binmode: true)
-        raise ConversionError, "antiword could not read #{path}: #{decode(error).strip}" unless status.success?
+      def convert(path, dir)
+        output, status = Open3.capture2e(*command(path, dir))
+        docx = File.join(dir, "#{File.basename(path.to_s, '.*')}.docx")
+        return docx if status.success? && File.exist?(docx)
 
-        decode(output)
-      rescue Errno::ENOENT
-        raise ConversionError, 'antiword is required to read legacy .doc files; install antiword and put it on PATH'
+        raise ConversionError, "soffice could not convert #{path} to .docx: #{output.strip}"
       end
 
-      def decode(bytes)
-        bytes.dup.force_encoding(Encoding::Windows_1252).encode(Encoding::UTF_8, undef: :replace)
+      def command(path, dir)
+        [
+          EXECUTABLE,
+          "-env:UserInstallation=file://#{File.join(dir, 'profile')}",
+          '--headless',
+          '--convert-to', 'docx',
+          '--outdir', dir,
+          path.to_s
+        ]
       end
     end
   end

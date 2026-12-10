@@ -69,7 +69,7 @@ RSpec.describe Backfill::Feasibility do
     File.write(File.join(@directory, '600.doc'), 'conversion stub')
     converted = Ituob::SourceDocuments::DocxReader.read(docx)
     converted.conversion = :antiword
-    allow(Ituob::SourceDocuments::LegacyDocConverter).to receive_messages(available?: true, read: converted)
+    allow(Ituob::SourceDocuments::AntiwordConverter).to receive_messages(available?: true, read: converted)
     report = described_class.build(@directory, inventory: [{ 'number' => 600, 'expected_year' => 2011,
                                                              'year_source' => 'estimated' }])
     expect(report['files'].first).to include('conversion_path' => 'antiword', 'year_source' => 'estimated')
@@ -124,7 +124,7 @@ RSpec.describe Backfill::Feasibility do
   include FeasibilitySpecFixture
 
   it 'measures the WinWord 2.0 issue 597 fixture through antiword alongside a modern docx' do
-    skip 'antiword is not installed' unless Ituob::SourceDocuments::LegacyDocConverter.available?
+    skip 'antiword is not installed' unless Ituob::SourceDocuments::AntiwordConverter.available?
 
     fixture = File.expand_path('../fixtures/legacy_doc/T-SP-OB.597-1995-MSW-E.doc', __dir__)
     FileUtils.cp(fixture, File.join(@directory, File.basename(fixture)))
