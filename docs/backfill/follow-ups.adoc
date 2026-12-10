@@ -1,0 +1,173 @@
+= Backfill follow-up issue drafts
+
+Part of ituob/service-publications-docs#149.
+
+The close-out of #149 left Phase C, Phase D, № 1–566, № 966 and the era seed
+decisions open. Each section below is one ready-to-file issue: copy the title
+and body into a new issue and link it from #149. Lanes cannot create issues.
+
+Plan card keys name the cards in the #149 plan that the issue covers. Where the
+plan has no card yet, the line says so; fill in the key when the issue is filed.
+
+== 1. Phase C: transcribe the 1990s batch (№ 567–706)
+
+Title:: Backfill Phase C: transcribe the 1990s Bulletins (№ 567–706) into patches
+
+Problem::
+The 1990s Word 97 `.doc` sources (class b, № 567–668 and 670–706) are not yet
+transcribed. The reader, the converter, multi-column and rowspan handling, the
+1990s era profile and the marker mapping are merged, but the feasibility
+assessment for the 1990s is "TBD" (feasibility.adoc) and no patches exist.
+
+Acceptance::
+* The 1990s feasibility assessment (feasibility.adoc) is written, with a verdict.
+* Every class b issue in № 567–706 is transcribed into E.118 and ISPC patches
+  or recorded as source-lost with evidence.
+* Every patch passes `ChangeSchemaVerifier`, and the text passes the mojibake gate.
+* Markers and legends found are added to legacy-markers.adoc and the era
+  constant; unrepresentable conventions are recorded.
+* The 1990s range in `eras/1990s.rb` (567–706) is confirmed or corrected.
+* Output is reviewed by a person before it is merged into the corpus.
+
+Plan card keys:: c5 (`DocReader`), c6 (era assessment), 213-05 (converter),
+213-06 (feasibility harness), 213-09 (multi-column). The Phase C transcription
+card itself has no key yet.
+
+== 2. Phase C: transcribe the 2000s batch (№ 707–954)
+
+Title:: Backfill Phase C: transcribe the 2000s Bulletins (№ 707–954) into patches
+
+Problem::
+The 2000s sources (class b, № 707–954) are not transcribed. The 2000s era
+profile exists but covers only e118 and ispc, with a range estimated from
+inventory.yaml, and its aliases are not yet taken from a real fixture.
+
+Acceptance::
+* The 2000s feasibility assessment is written, with a verdict.
+* The 2000s profile range (707–954), registers, columns and aliases are
+  confirmed against a refs original; each added alias names its issue.
+* Every class b issue in № 707–954 is transcribed or recorded as source-lost.
+* Patches pass `ChangeSchemaVerifier` and the mojibake gate.
+* A person reviews the output before it merges into the corpus.
+
+Plan card keys:: c6 (era assessment), c7 (2000s profile). The Phase C
+transcription card itself has no key yet.
+
+== 3. Era seed decisions
+
+Title:: Decide era seeds and pre-corpus seeding for registers (backfill)
+
+Problem::
+register-scope.adoc lists decisions still open: whether a register whose seed is
+a printed consolidated list should be seeded from that list and at which issue;
+whether a register whose earliest known issue is later than № 1 starts there or
+needs a pre-corpus seed; and which registers with no seed issue or no actions
+are in scope. Transcription of earlier eras cannot be merged until these are
+decided.
+
+Acceptance::
+* A decision, with reasons, for each of the three open questions in
+  register-scope.adoc.
+* A per-register table giving the seed issue (or "no seed") and scope.
+* register-scope.adoc is updated and its "Decisions still open" section is
+  closed or reduced to what is still open.
+* The patch generator is changed only if a decision requires it, in its own issue.
+
+Plan card keys:: register scope decision card (key to be assigned).
+
+== 4. Phase D: backward editions and provenance
+
+Title:: Backfill Phase D: backward editions and provenance for transcribed issues
+
+Problem::
+After Phase C, the transcribed issues have to be applied backward from the
+corpus start to build earlier editions of each register, and every transcribed
+row has to record where it came from (issue, source file and its sha256, refs
+commit).
+
+Acceptance::
+* Backward editions are built for each in-scope register and checked against
+  the first corpus edition (no unexplained difference).
+* Each transcribed patch records its source issue, file sha256 and refs commit.
+* Differences between a backward edition and any printed consolidated list are
+  listed and explained.
+* Documented in docs/backfill, with a runbook.
+
+Plan card keys:: Phase D cards (keys to be assigned). Depends on issues 1, 2 and 3.
+
+== 5. Website provenance in ituob.github.io
+
+Title:: Show backfill provenance on the website (ituob.github.io)
+
+Problem::
+Rows and editions that come from backfilled Bulletins need to show their source
+on the website, so readers can tell transcribed history from corpus data.
+
+Acceptance::
+* Each backfilled row or edition links to its source issue and states that it
+  was transcribed from a legacy file.
+* Corpus-derived data looks the same as before.
+* The data needed (issue, sha256, refs commit) is defined in this repo and
+  consumed in ituob.github.io; any change to the data format is agreed here first.
+* Filed in ituob/ituob.github.io, linked from #149.
+
+Plan card keys:: Phase D provenance card (key to be assigned).
+
+== 6. #100 parity scope check
+
+Title:: Check backfill scope against #100 parity requirements
+
+Problem::
+#100 asks for parity with the printed Bulletin registers. The backfill scope
+(register-scope.adoc, the 1990s and 2000s profiles, the e118 and ispc registers
+only) has not been compared with what #100 needs.
+
+Acceptance::
+* A table of the registers and periods #100 requires against what the backfill
+  covers.
+* Every gap is recorded as an issue, or as an accepted exclusion with a reason.
+* The result is linked from #149 and #100.
+
+Plan card keys:: none yet (key to be assigned).
+
+== 7. № 1–566: deeper archive
+
+Title:: Backfill: locate sources for № 1–566 (not in online catalog)
+
+Problem::
+№ 1–566 are not in the online catalog and not in `service-publications-refs`;
+dispositions.yaml records them as unresolved with the route "not in online
+catalog; deeper archive". Their class (b, c or d) is unknown, so the inventory
+cannot be closed.
+
+Acceptance::
+* An archive route is chosen (for example the ITU library or other language
+  editions), with a contact and the question to ask.
+* Each number in № 1–566 is classified a/b/c/d with evidence, or the remaining
+  unresolved range is stated with the reason.
+* Class d numbers (never issued) are backed by evidence, not assumed.
+* dispositions.yaml and inventory.yaml are updated; the generator reproduces
+  inventory.yaml byte for byte.
+* Where files are obtained, they are stored as archive-location.adoc decides.
+
+Plan card keys:: Phase A inventory cards (keys to be assigned). Needs a person
+with access to the archive.
+
+== 8. № 966: final disposition
+
+Title:: Backfill: decide the final disposition of № 966
+
+Problem::
+№ 966 is recorded as class c ("page with no documents") in dispositions.yaml.
+It sits between № 955–965 and 967–1343, which are in the corpus, so the gap is
+visible in the sequence. The recovery attempt has not been written up.
+
+Acceptance::
+* The recovery attempt is written up: ITU pages checked, other language
+  editions, refs and other archives, and the result.
+* The number is closed as class c (published, no file found) or class d (never
+  issued), with evidence. Neither is assumed.
+* dispositions.yaml and inventory.yaml are updated and the generator
+  reproduces inventory.yaml byte for byte.
+
+Plan card keys:: Phase A inventory cards (keys to be assigned).
