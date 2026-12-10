@@ -107,6 +107,24 @@ and record for each issue either "no table antiword misses" or the missing
 table and its source location. Retain a LibreOffice path only if that
 inspection identifies a table antiword fails to recover.
 
+==== QA retry and TRIM disposition (2026-12-10)
+
+A fresh-session retry used the same LibreOffice 26.8.3.1 build with new
+per-input profiles, `SAL_USE_VCLPLUGIN=svp`, and the temporary fontconfig
+configuration. Both originals again exited 1 with `Unspecified Application
+Error` and produced no DOCX. The plain-text control also exited 1 with the
+same error and no DOCX. This is still an environment failure, not a
+file-specific conversion result; neither issue's comparison is complete.
+
+The documentation-text guard `conversion_evidence_spec.rb` was removed as
+required by the 2026-12-10 TRIM decision. Green converter specs do not close
+this evidence gate. To complete it, a working LibreOffice environment must
+first convert the plain-text control, then export the two hash-verified
+originals using the command above. Preserve the LibreOffice version,
+conversion logs and DOCX files for inspection against the antiword output.
+Record each issue's table-comparison result and the resulting converter
+decision here before merging; the soffice removal remains provisional.
+
 == Phase C demo patches
 
 The existing `ob597_demo_spec.rb` still has a pending real-source example:
