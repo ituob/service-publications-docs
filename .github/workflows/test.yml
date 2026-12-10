@@ -83,7 +83,7 @@ jobs:
         BUNDLE_GEMFILE: ituob/Gemfile
       run: |
         sudo apt-get update
-        sudo apt-get install -y poppler-utils
+        sudo apt-get install -y poppler-utils antiword
         bundle exec rspec ituob/spec/
 
     # 645 examples: model/normalizer/verifier behavior, the LML

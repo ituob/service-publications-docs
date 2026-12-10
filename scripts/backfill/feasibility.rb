@@ -6,6 +6,8 @@ $LOAD_PATH.unshift(File.expand_path('../../ituob/lib', __dir__))
 
 module Backfill
   # Recovery measurements, not a verdict on transcription correctness.
+  # Legacy .doc files use antiword; printed tables remain in paragraph lines
+  # for Legacy::TableLayout, so zero structured tables does not mean no tables.
   module Feasibility
     MARKERS = %w[ADD SUP REP LIR MOD DEL].freeze
     NON_MARKERS = %w[ITU THE].freeze
