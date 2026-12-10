@@ -123,20 +123,18 @@ RSpec.describe Backfill::Feasibility do
   include_context 'feasibility sample'
   include FeasibilitySpecFixture
 
-  it 'measures the c5 Word 97 fixture alongside a modern docx through live LibreOffice' do
-    fixture = File.expand_path('../fixtures/legacy_doc/paragraph_and_table.doc', __dir__)
-    skip 'c5 Word 97 fixture must be generated with textutil first' unless File.file?(fixture)
-    skip 'LibreOffice is not installed' unless Ituob::SourceDocuments::LegacyDocConverter.available?
+  it 'measures the WinWord 2.0 issue 597 fixture through antiword alongside a modern docx' do
+    skip 'antiword is not installed' unless Ituob::SourceDocuments::LegacyDocConverter.available?
 
-    FileUtils.cp(fixture, File.join(@directory, '600.doc'))
+    fixture = File.expand_path('../fixtures/legacy_doc/T-SP-OB.597-1995-MSW-E.doc', __dir__)
+    FileUtils.cp(fixture, File.join(@directory, File.basename(fixture)))
     modern_fixture
-    report = described_class.build(@directory, inventory: [{ 'number' => 600, 'expected_year' => 1995,
-                                                             'year_source' => 'estimated' }])
-    legacy = report['files'].first
-    expect(legacy).to include('status' => 'ok', 'paragraphs' => 1, 'tables' => 1, 'table_rows' => 2,
-                              'conversion_path' => 'antiword', 'decade' => '1990s')
-    expect(report['files'].last['markers']['ADD']).to eq(2)
-    expect(report['files'].last['unknown_markers']).to eq('XYZ' => 1)
+    report = described_class.build(@directory)
+    legacy, modern = report.fetch('files').sort_by { |file| file.fetch('number') }
+    expect(legacy).to include('number' => 597, 'status' => 'ok', 'paragraphs' => 383, 'tables' => 0,
+                              'table_rows' => 0, 'conversion_path' => 'antiword', 'decade' => '1990s')
+    expect(modern['markers']['ADD']).to eq(2)
+    expect(modern['unknown_markers']).to eq('XYZ' => 1)
   end
 end
 
