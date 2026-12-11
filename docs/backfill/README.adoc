@@ -6,6 +6,7 @@ Part of ituob/service-publications-docs#149.
 
 * xref:inventory.adoc[Backfill inventory and evidence probe]
 * xref:archive-location.adoc[Backfill archive location]
+* xref:follow-ups.adoc[Follow-up issue drafts]
 
 == Goal
 
@@ -110,6 +111,21 @@ Phase A:: Archive inventory with full classification, acquisition list and
 downloader, and the archive-location decision
 (see xref:archive-location.adoc[]).
 Phases B to D:: Follow only after Phase A concludes; see #149 for their scope.
+
+== Status after close-out
+
+Phase A:: Done except № 1–566 (not in the online catalog; deeper archive) and
+№ 966 (class c, final disposition open).
+Phase B:: Tooling merged: reader and converter, text cleanup and mojibake gate,
+multi-column and rowspan handling, era profiles, marker mapping and the
+feasibility harness. The per-decade assessments are still "TBD"; see
+xref:feasibility.adoc[].
+Phase C:: Open: 1990s batch (№ 567–706) and 2000s batch (№ 707–954).
+Phase D:: Open: backward editions and provenance.
+Also open:: Era seed decisions, website provenance in ituob.github.io, and the
+#100 parity scope check.
+
+Each open item has an issue draft in xref:follow-ups.adoc[].
 
 == Acceptance (from #149)
 
