@@ -68,13 +68,13 @@ RSpec.describe Backfill::Feasibility do
     docx = modern_fixture
     File.write(File.join(@directory, '600.doc'), 'conversion stub')
     converted = Ituob::SourceDocuments::DocxReader.read(docx)
-    converted.conversion = :soffice
-    allow(Ituob::SourceDocuments::LegacyDocConverter).to receive_messages(available?: true, read: converted)
+    converted.conversion = :antiword
+    allow(Ituob::SourceDocuments::AntiwordConverter).to receive_messages(available?: true, read: converted)
     report = described_class.build(@directory, inventory: [{ 'number' => 600, 'expected_year' => 2011,
                                                              'year_source' => 'estimated' }])
-    expect(report['files'].first).to include('conversion_path' => 'soffice', 'year_source' => 'estimated')
+    expect(report['files'].first).to include('conversion_path' => 'antiword', 'year_source' => 'estimated')
     expect(report['decades']['2010s']).to include('files' => 2, 'paragraphs' => 18, 'tables' => 2,
-                                                  'conversion_paths' => { 'soffice' => 1, 'docx' => 1 })
+                                                  'conversion_paths' => { 'antiword' => 1, 'docx' => 1 })
   end
 end
 
@@ -84,10 +84,10 @@ RSpec.describe Backfill::Feasibility do
 
   it 'records paragraph-only fallback and keeps undated files in an unknown bucket' do
     File.write(File.join(@directory, 'legacy.doc'), 'conversion stub')
-    document = Ituob::SourceDocuments::Document.new(paragraphs: ['ADD entry'], tables: [], conversion: :textutil)
+    document = Ituob::SourceDocuments::Document.new(paragraphs: ['ADD entry'], tables: [], conversion: :antiword)
     allow(Ituob::SourceDocuments::DocReader).to receive(:read).and_return(document)
     report = described_class.build(@directory)
-    expect(report['files'].first).to include('conversion_path' => 'textutil', 'tables' => 0, 'decade' => 'unknown')
+    expect(report['files'].first).to include('conversion_path' => 'antiword', 'tables' => 0, 'decade' => 'unknown')
     expect(report['decades']['unknown']['markers']['ADD']).to eq(1)
   end
 end
@@ -123,6 +123,11 @@ RSpec.describe Backfill::Feasibility do
   include_context 'feasibility sample'
   include FeasibilitySpecFixture
 
+  before do
+    # Exercise the soffice fallback even when antiword is installed.
+    allow(Ituob::SourceDocuments::AntiwordConverter).to receive(:available?).and_return(false)
+  end
+
   it 'measures the c5 Word 97 fixture alongside a modern docx through live LibreOffice' do
     fixture = File.expand_path('../fixtures/legacy_doc/paragraph_and_table.doc', __dir__)
     skip 'c5 Word 97 fixture must be generated with textutil first' unless File.file?(fixture)
@@ -137,6 +142,25 @@ RSpec.describe Backfill::Feasibility do
                               'conversion_path' => 'soffice', 'decade' => '1990s')
     expect(report['files'].last['markers']['ADD']).to eq(2)
     expect(report['files'].last['unknown_markers']).to eq('XYZ' => 1)
+  end
+end
+
+RSpec.describe Backfill::Feasibility do
+  include_context 'feasibility sample'
+  include FeasibilitySpecFixture
+
+  it 'measures the WinWord 2.0 issue 597 fixture through antiword alongside a modern docx' do
+    skip 'antiword is not installed' unless Ituob::SourceDocuments::AntiwordConverter.available?
+
+    fixture = File.expand_path('../fixtures/legacy_doc/T-SP-OB.597-1995-MSW-E.doc', __dir__)
+    FileUtils.cp(fixture, File.join(@directory, File.basename(fixture)))
+    modern_fixture
+    report = described_class.build(@directory)
+    legacy, modern = report.fetch('files').sort_by { |file| file.fetch('number') }
+    expect(legacy).to include('number' => 597, 'status' => 'ok', 'paragraphs' => 383, 'tables' => 0,
+                              'table_rows' => 0, 'conversion_path' => 'antiword', 'decade' => '1990s')
+    expect(modern['markers']['ADD']).to eq(2)
+    expect(modern['unknown_markers']).to eq('XYZ' => 1)
   end
 end
 

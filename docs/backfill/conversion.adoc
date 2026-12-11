@@ -1,0 +1,129 @@
+= Legacy Word conversion
+
+Part of ituob/service-publications-docs#149.
+
+== Reader contract
+
+`DocReader` prefers `antiword -m cp1252.txt -w 0 <absolute-source-path>`.
+Install antiword (including its mapping files) and put it on `PATH`.
+The explicit mapping makes the output independent of the process locale;
+`-w 0` avoids wrapping source paragraphs at the terminal width.
+Stdout is read as binary, decoded from Windows-1252 to UTF-8, and passed
+through `Legacy::TextCleanup`. Undefined CP1252 bytes become U+FFFD for review.
+Stderr is kept separate from document text; antiword 0.37 warns about the
+five undefined entries in its bundled `cp1252.txt`, even on successful reads.
+A failed antiword conversion raises `AntiwordConverter::ConversionError`.
+
+`Document#conversion` is `:antiword`. Nonempty output lines retain their
+leading spaces, tabs, table delimiters and cell spacing in `paragraphs`.
+`tables` is empty: `Legacy::TableLayout` consumes the printed table lines
+alongside their headings, in source order. The feasibility harness therefore
+reports `antiword` and counts printed lines as paragraphs; zero structured
+tables or table rows does not establish that a source has no tables.
+DOCX input still uses `DocxReader` and its structured table counts.
+
+If antiword is unavailable, `DocReader` uses the existing headless soffice
+converter when installed. It reads the exported DOCX with `DocxReader`,
+retains structured tables, and records `:soffice`. If neither tool is
+installed, `DocReader` raises an error explaining how to install antiword.
+The WinWord 2.0 sources are only partly read by textutil.
+
+== Sources and fixture
+
+Both originals were read from `service-publications-refs` at commit
+`3dffa156756b2eae75894fd59635b08d3188e689`.
+Their SHA-256 values match `OB-issues/manifest.jsonl` at that commit.
+
+[cols="1,2,3",options="header"]
+|===
+|Issue |Path relative to refs |SHA-256
+|597 (1995)
+|`OB-issues/T-SP-OB.597-1995/T-SP-OB.597-1995-MSW-E.doc`
+|`dfb134648fbbc7ca9ae3f83ce9dd59cf1aa65cddb2a6c17000d4d7e8670a3c52`
+|718 (2000)
+|`OB-issues/T-SP-OB.718-2000/T-SP-OB.718-2000-MSW-E.doc`
+|`02b83372025a507483952a7b4abaec250ac567bdca902590b8a29d9e9536ed12`
+|===
+
+The committed fixture is an unchanged copy of the first file at
+`ituob/spec/fixtures/legacy_doc/T-SP-OB.597-1995-MSW-E.doc`, replacing the
+synthetic HTML stand-in. `file` identifies it as `Microsoft WinWord 2.0 Document`.
+Issue 718 is a `Composite Document File V2 Document`, code page 1252.
+Do not regenerate the fixture using textutil; copy it from refs and verify
+its SHA-256 against the manifest above.
+
+== Conversion evidence (2026-12-10)
+
+Antiword 0.37, built from the Debian upstream source archive, successfully
+read both originals with the command above. After CP1252 decoding:
+
+[cols="1,1,1,3",options="header"]
+|===
+|Issue |Nonempty lines |Lines starting with a table delimiter |Observed output
+|597 |383 |202
+|E.118: Optus Communications Pty. Ltd., IINs 89 61 12/21/23, address and
+contact continuation lines. ISPC: List No. 23, Lithuania (Republic of),
+2-236-5, NMT-450 “COMLIET”.
+|718 |1411 |780
+|Printed tables retained, including E.118 multi-line issuer-identifier
+headers and wrapped cells. No claim of successful amendment extraction.
+|===
+
+=== LibreOffice comparison attempt (2026-12-10)
+
+LibreOffice 26.8.3.1, build `082986e0cae7a351ff1aec9515dba3c453aec5c0`,
+was run from a temporary installation on macOS 27.0 (arm64).
+The official `LibreOffice_26.8.3_MacOS_aarch64.dmg` matched its published
+SHA-256, `66524a2350123ab7dfd48c76be86f3e8e371fb2e2acb606cd0e734e9aa455454`,
+and the extracted application's code signature passed
+`codesign --verify --deep --strict`.
+Each original used a separate temporary output directory and user profile:
+
+[source,sh]
+----
+antiword -m cp1252.txt -w 0 "$source" > "$out/antiword.cp1252"
+soffice "-env:UserInstallation=file://$out/profile" --headless --convert-to docx --outdir "$out" "$source"
+----
+
+[cols="1,3",options="header"]
+|===
+|Issue |Conversion attempt
+|597 |Exit 1: `Unspecified Application Error`; no DOCX produced.
+|718 |Exit 1: `Unspecified Application Error`; no DOCX produced.
+|===
+
+A plain-text control document also failed with the same error. A retry with
+`--nologo --nodefault --norestore --nolockcheck` aborted with signal 6;
+the stack included macOS HIServices `_RegisterApplication`.
+Using a temporary fontconfig configuration and cache removed the fontconfig
+warnings but did not resolve the conversion failure.
+`--headless --terminate_after_init` succeeded, so a successful startup alone
+does not demonstrate a working conversion in this environment.
+
+A retry with fresh profiles, `SAL_USE_VCLPLUGIN=svp`, and the temporary
+fontconfig configuration again returned exit 1 and
+`Unspecified Application Error` for both originals and the plain-text
+control. None of the three attempts produced a DOCX.
+
+Under case (c) of the 2026-12-10 decision, the failed control means the
+LibreOffice comparison could not run. The branch keeps the soffice converter
+from main and ships antiword as the preferred reader. The lane runner will
+file the separate card “Compare LibreOffice with antiword on OB 597/718 and
+drop soffice if it recovers nothing.” The comparison therefore moves to
+that card.
+
+== Phase C demo patches
+
+The existing `ob597_demo_spec.rb` still has a pending real-source example:
+`legacy/ob597_antiword.txt` and the two independently transcribed expected
+YAML patches are absent. Its active examples use synthetic tables.
+The raw original additionally exposes layouts the current profile does not
+cover: E.118 has a three-line issuer-identifier header, and the ISPC table
+has a country column and a combined signalling-point/operator cell.
+These must be assessed before changing `TableLayout` or the era profile;
+converter output must not be rewritten to resemble the synthetic examples.
+Passing the complete converted original to `AmendmentAdapter.changes` currently
+raises `Row without a table header: ["[pic]", "ITU Operational Bulletin", "[pic]"]`
+at the bulletin's decorative opening table, before either amendment block.
+The converter integration spec verifies that the real table lines survive.
+The Phase C parser follow-up owns the two-demo-patches acceptance criterion.
