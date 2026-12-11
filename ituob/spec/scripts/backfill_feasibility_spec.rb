@@ -123,13 +123,15 @@ RSpec.describe Backfill::Feasibility do
   include_context 'feasibility sample'
   include FeasibilitySpecFixture
 
+  before do
+    # Exercise the soffice fallback even when antiword is installed.
+    allow(Ituob::SourceDocuments::AntiwordConverter).to receive(:available?).and_return(false)
+  end
+
   it 'measures the c5 Word 97 fixture alongside a modern docx through live LibreOffice' do
     fixture = File.expand_path('../fixtures/legacy_doc/paragraph_and_table.doc', __dir__)
     skip 'c5 Word 97 fixture must be generated with textutil first' unless File.file?(fixture)
     skip 'LibreOffice is not installed' unless Ituob::SourceDocuments::LegacyDocConverter.available?
-
-    # Exercise the soffice fallback even when antiword is installed.
-    allow(Ituob::SourceDocuments::AntiwordConverter).to receive(:available?).and_return(false)
 
     FileUtils.cp(fixture, File.join(@directory, '600.doc'))
     modern_fixture
