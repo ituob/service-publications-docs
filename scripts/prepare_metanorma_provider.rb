@@ -46,8 +46,7 @@ module MetanormaProviderSetup
     # Only the missing pure Ruby dependencies are added. --conservative keeps
     # installed dependencies, including the image's compiled native gems.
     [['json-schema', '~> 3.0'], ['colorize', '~> 0.8'],
-     # Newer prosereflect pulls a lutaml that clashes with the image's lutaml-lml executable.
-     ['prosereflect', '0.3.0'], ['metanorma-plugin-lutaml', PLUGIN_VERSION]].each do |name, version|
+     ['prosereflect', nil], ['metanorma-plugin-lutaml', PLUGIN_VERSION]].each do |name, version|
       command = ['gem', 'install', '--no-document', '--conservative', name]
       command += ['--version', version] if version
       run!(*command)
