@@ -30,6 +30,18 @@ All matching files are measured, including multiple formats or languages.
 `BACKFILL_STAGING_ROOT` overrides the default search directory, and
 `--staging-dir` overrides that environment variable. Selection never downloads files.
 
+The committed report covers every class b issue. `--class-b` reads the English original
+(`*-E.doc`/`*-E.docx`) of each class b inventory entry under
+`$SERVICE_PUBLICATIONS_REFS_ROOT/OB-issues`, records paths relative to that directory, keeps
+each PDF-only issue as a `no_text_source` row, and copies the refs commit from the
+inventory header:
+
+[source,sh]
+----
+SERVICE_PUBLICATIONS_REFS_ROOT=/path/to/service-publications-refs \
+  bundle exec ruby scripts/backfill_feasibility.rb --class-b
+----
+
 The default output is `docs/backfill/feasibility-report.yaml`.
 Regenerate it with the command above; do not edit it by hand.
 No live report is committed before the sample is available.
@@ -74,6 +86,8 @@ message, never dropped.
 [source,sh]
 ----
 bundle exec ruby scripts/backfill/coverage.rb --refs-root /path/to/service-publications-refs
+# or, with SERVICE_PUBLICATIONS_REFS_ROOT set:
+bundle exec ruby scripts/backfill/coverage.rb
 ----
 
 == Human assessment template

@@ -15,6 +15,8 @@ module Backfill
     HEADINGS = ['GENERAL INFORMATION', 'AMENDMENTS', 'AMENDMENTS TO SERVICE PUBLICATIONS',
                 'SERVICE RESTRICTIONS', 'CALL-BACK', 'TELEPHONE SERVICE', 'TELEGRAM SERVICE'].freeze
     COUNTS = %w[paragraphs tables table_rows].freeze
+    ENGLISH = /-E\.docx?\z/i
+    NO_TEXT_SOURCE = 'no English .doc/.docx original held (PDF only)'
 
     module_function
 
@@ -49,7 +51,34 @@ module Backfill
     end
 
     def build(directory, inventory: [], numbers: nil)
-      files = selected_paths(directory, inventory, numbers).map { |path| measure(path, inventory) }
+      report(selected_paths(directory, inventory, numbers).map { |path| measure(path, inventory) })
+    end
+
+    # One English original per class b issue under refs OB-issues/; an issue with no
+    # English .doc/.docx keeps a no_text_source row so the report still covers it.
+    def build_class_b(directory, inventory:)
+      english = staged_paths(directory).select { |path| File.basename(path).match?(ENGLISH) }
+                                       .group_by { |path| issue_number(File.basename(path)) }
+      files = inventory.select { |entry| entry['class'] == 'b' }.flat_map do |entry|
+        paths = english[entry['number']]
+        next [no_text_source(entry)] unless paths
+
+        paths.map { |path| measure(path, inventory).merge('path' => relative(path, directory)) }
+      end
+      report(files)
+    end
+
+    def no_text_source(entry)
+      { 'path' => nil, 'number' => entry['number'] }
+        .merge(date_metadata('', entry))
+        .merge('status' => 'no_text_source', 'conversion_path' => nil, 'note' => NO_TEXT_SOURCE)
+    end
+
+    def relative(path, directory)
+      path.delete_prefix("#{File.expand_path(directory)}/").delete_prefix("#{directory}/")
+    end
+
+    def report(files)
       decades = files.group_by { |entry| entry['decade'] }.transform_values { |entries| summarize(entries) }
       { 'files' => files, 'decades' => decades }
     end
@@ -117,8 +146,11 @@ module Backfill
 
     def summarize(entries)
       good = entries.select { |entry| entry['status'] == 'ok' }
-      { 'files' => entries.length, 'successful' => good.length,
-        'failed' => entries.length - good.length }.merge(totals(good))
+      no_text = entries.count { |entry| entry['status'] == 'no_text_source' }
+      counts = { 'files' => entries.length, 'successful' => good.length,
+                 'failed' => entries.length - good.length - no_text }
+      counts['no_text_source'] = no_text if no_text.positive?
+      counts.merge(totals(good))
     end
   end
 end

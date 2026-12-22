@@ -96,13 +96,15 @@ module Backfill
 
     def main(argv)
       options = { inventory: File.join(ROOT, 'docs/backfill/inventory.yaml'),
-                  out: File.join(ROOT, 'docs/backfill/register-coverage.yaml') }
+                  out: File.join(ROOT, 'docs/backfill/register-coverage.yaml'),
+                  refs: ENV.fetch('SERVICE_PUBLICATIONS_REFS_ROOT', nil) }
       OptionParser.new do |opts|
         opts.on('--refs-root DIR') { |value| options[:refs] = value }
         opts.on('--inventory FILE') { |value| options[:inventory] = value }
         opts.on('--out FILE') { |value| options[:out] = value }
       end.parse!(argv)
-      refs = options.fetch(:refs) { abort 'Usage: ruby scripts/backfill/coverage.rb --refs-root DIR' }
+      refs = options[:refs] || abort('Usage: ruby scripts/backfill/coverage.rb --refs-root DIR ' \
+                                     '(or set SERVICE_PUBLICATIONS_REFS_ROOT)')
       report = build(YAML.safe_load_file(options[:inventory]).fetch('inventory'), refs)
       FileUtils.mkdir_p(File.dirname(options[:out]))
       File.write(options[:out], render(report, refs_commit: refs_commit(options[:inventory])))

@@ -294,6 +294,53 @@ RSpec.describe BackfillFeasibility do
   end
 end
 
+RSpec.describe BackfillFeasibility do
+  include_context 'feasibility sample'
+  include FeasibilitySpecFixture
+
+  def class_b_refs
+    %w[600-1995 601-1995].each do |name|
+      FileUtils.mkdir_p(File.join(@directory, 'refs/OB-issues', "T-SP-OB.#{name}"))
+    end
+    modern_fixture('refs/OB-issues/T-SP-OB.600-1995/T-SP-OB.600-1995-MSW-E.docx')
+    modern_fixture('refs/OB-issues/T-SP-OB.600-1995/T-SP-OB.600-1995-MSW-F.docx')
+    File.write(File.join(@directory, 'refs/OB-issues/T-SP-OB.601-1995/T-SP-OB.601-1995-PDF-E.pdf'), '%PDF')
+    File.join(@directory, 'refs')
+  end
+
+  def class_b_inventory
+    path = File.join(@directory, 'inventory.yaml')
+    entries = [{ 'number' => 600, 'class' => 'b', 'expected_year' => 1995 },
+               { 'number' => 601, 'class' => 'b', 'expected_year' => 1995, 'year_source' => 'estimated' },
+               { 'number' => 669, 'class' => 'a', 'expected_year' => 2001 }]
+    File.write(path, "# service-publications-refs commit: abc123\n#{{ 'inventory' => entries }.to_yaml}")
+    path
+  end
+
+  it 'measures one English original per class b issue and keeps PDF-only issues as no_text_source rows' do
+    refs = class_b_refs
+    output = File.join(@directory, 'report.yaml')
+    stub_const('ENV', ENV.to_h.merge('SERVICE_PUBLICATIONS_REFS_ROOT' => refs))
+
+    expect(described_class.run(['--class-b', '--inventory', class_b_inventory, '--out', output])).to eq(0)
+
+    text = File.read(output)
+    expect(text).to include("# service-publications-refs commit: abc123\n")
+    files = YAML.safe_load(text).fetch('files')
+    expect(files.map { |entry| [entry['number'], entry['status'], entry['path']] }).to eq(
+      [[600, 'ok', 'T-SP-OB.600-1995/T-SP-OB.600-1995-MSW-E.docx'], [601, 'no_text_source', nil]]
+    )
+    expect(files.last).to include('decade' => '1990s', 'year_source' => 'estimated', 'note' => /PDF only/)
+    expect(YAML.safe_load(text).dig('decades', '1990s')).to include('files' => 2, 'successful' => 1, 'failed' => 0,
+                                                                    'no_text_source' => 1)
+  end
+
+  it 'needs SERVICE_PUBLICATIONS_REFS_ROOT for a class b run' do
+    stub_const('ENV', ENV.to_h.except('SERVICE_PUBLICATIONS_REFS_ROOT'))
+    expect { described_class.options(['--class-b']) }.to raise_error(ArgumentError, /SERVICE_PUBLICATIONS_REFS_ROOT/)
+  end
+end
+
 RSpec.describe Backfill::Feasibility do
   include_context 'feasibility sample'
   include FeasibilitySpecFixture
