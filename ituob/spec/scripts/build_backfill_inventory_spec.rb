@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require 'spec_helper'
+require 'json'
 require 'yaml'
 require 'tmpdir'
 require 'rbconfig'
@@ -54,6 +55,12 @@ RSpec.describe BuildBackfillInventory do
     expect(classes[966]).to eq('c')
   end
 
+  it 'keeps every number that is not a, b or 966 unresolved' do
+    others = classes.reject { |number, klass| klass == 'a' || klass == 'b' || number == 966 }
+    expect(others.values.uniq).to eq(['unresolved'])
+    expect(others.keys).to include(*(1..566), 777)
+  end
+
   it 'keeps issues 1-566 unresolved and gives every class b entry refs files as evidence' do
     expect(classes.values_at(*(1..566)).uniq).to eq(['unresolved'])
     classes_present = classes.values.uniq.sort
@@ -67,6 +74,49 @@ RSpec.describe BuildBackfillInventory do
     first = described_class.build(root)
     expect(described_class.build(root)).to eq(first)
     expect(File.read(File.join(root, 'docs/backfill/inventory.yaml'))).to eq(first)
+  end
+end
+
+RSpec.describe BuildBackfillInventory, 'committed class b reports' do
+  let(:backfill) { File.expand_path('../../../docs/backfill', __dir__) }
+  let(:class_b) do
+    YAML.safe_load_file(File.join(backfill, 'inventory.yaml')).fetch('inventory')
+        .select { |entry| entry['class'] == 'b' }.map { |entry| entry['number'] }
+  end
+  let(:refs_commit) { JSON.parse(File.read(File.join(backfill, 'refs-holdings.json'))).fetch('refs_commit') }
+  let(:feasibility) { File.read(File.join(backfill, 'feasibility-report.yaml')) }
+  let(:coverage) { File.read(File.join(backfill, 'register-coverage.yaml')) }
+
+  it 'measures every class b issue in feasibility-report.yaml and explains every row that is not ok' do
+    files = YAML.safe_load(feasibility).fetch('files')
+    expect(feasibility).to include("# service-publications-refs commit: #{refs_commit}\n")
+    expect(files.map { |entry| entry['number'] }.uniq).to match_array(class_b)
+    files.reject { |entry| entry['status'] == 'ok' }.each do |entry|
+      expect(entry['error'] || entry['note']).to be_a(String).and(satisfy { |text| !text.strip.empty? })
+    end
+  end
+
+  it 'lists every class b issue and every register found with counts in register-coverage.yaml' do
+    report = YAML.safe_load(coverage)
+    expect(coverage).to include("# service-publications-refs commit: #{refs_commit}\n")
+    expect(report.fetch('issues').map { |issue| issue['number'] }).to match_array(class_b)
+    found = report['issues'].flat_map { |issue| issue['targets'].map { |target| target['register'] } }.uniq
+    expect(report.fetch('registers').keys).to match_array(found)
+    report['registers'].each_value do |counts|
+      expect(counts.keys).to contain_exactly('tables', 'issues', 'supported', 'unsupported', 'rows')
+    end
+    report['issues'].reject { |issue| issue['status'] == 'ok' }.each { |issue| expect(issue['note']).to be_a(String) }
+  end
+
+  it 'fills the 1990s and 2000s sections of feasibility.adoc from the live run' do
+    adoc = File.read(File.join(backfill, 'feasibility.adoc'))
+    decades = YAML.safe_load(feasibility).fetch('decades')
+    { '1990s' => '=== 1990s', '2000s' => '=== 2000s (comparison)' }.each do |decade, heading|
+      section = adoc[/^#{Regexp.escape(heading)}\n(.*?)(?=^=== )/m, 1]
+      counts = decades.fetch(decade)
+      expect(section).to include("#{counts['successful']} of #{counts['files']}")
+      expect(section).not_to match(/TBD|not been taken|unassessed/)
+    end
   end
 end
 
