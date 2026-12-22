@@ -124,15 +124,17 @@ module Backfill
 
       module_function
 
-      # Without either heading the whole text is read as amendments.
+      # Without either heading the whole text is read as amendments. Lines
+      # before the first heading (masthead, date, a stray table) are the
+      # :preamble, which is read like amendments so nothing is dropped.
       def split(lines)
-        sections = { general: [], amendments: [] }
-        current = headings?(lines) ? nil : :amendments
+        sections = { preamble: [], general: [], amendments: [] }
+        current = headings?(lines) ? :preamble : :amendments
         lines.each do |line|
           heading = section_for(line)
           next current = heading if heading
 
-          sections[current] << line if current
+          sections[current] << line
         end
         sections
       end
@@ -184,6 +186,23 @@ module Backfill
         :noughties if eras::NOUGHTIES.cover?(number)
       end
 
+      # Unknown markers that head a printed table, by line index. A trailing
+      # capitalised word with no table under it is prose (a company suffix
+      # such as "SPA"), not an action marker.
+      def headings(lines, number)
+        lines.each_index.filter_map do |index|
+          next unless table_follows?(lines, index)
+
+          finding = unknown(lines[index], number)
+          [index, finding] if finding
+        end.to_h
+      end
+
+      def table_follows?(lines, index)
+        following = lines[(index + 1)..].find { |line| !line.strip.empty? }
+        following.to_s.strip.start_with?('|')
+      end
+
       def unknown(line, number)
         token = candidate(line)
         return unless token
@@ -216,10 +235,11 @@ module Backfill
       module_function
 
       def split(lines, number)
+        markers = Markers.headings(lines, number)
         blocks = []
         previous_heading = false
-        lines.each do |line|
-          heading = heading?(line, number)
+        lines.each_with_index do |line, index|
+          heading = markers.key?(index) || heading?(line)
           blocks << [] if blocks.empty? || (heading && !previous_heading)
           blocks.last << line
           previous_heading = heading
@@ -227,13 +247,13 @@ module Backfill
         blocks
       end
 
-      def heading?(line, number)
+      def heading?(line)
         text = line.strip
         return false if text.start_with?('|')
 
         layout = Ituob::Legacy::TableLayout
         text.match?(layout::ACTION_SUFFIX) || text.match?(layout::ACTION_PREFIX) ||
-          text.match?(/\A#{layout::POSITION}/) || !Markers.unknown(text, number).nil?
+          text.match?(/\A#{layout::POSITION}/)
       end
     end
 
@@ -244,14 +264,20 @@ module Backfill
       VERBATIM_PUBLICATION = 'LEGACY_VERBATIM'
       UNSUPPORTED_TABLE = /Row without a table header/
 
-      attr_reader :report
+      attr_reader :report, :unknown_markers
 
-      def initialize(lines, number)
+      # sections: section name => lines, read in order (preamble, amendments).
+      def initialize(sections, number)
         @number = number
         @structured = Hash.new { |hash, key| hash[key] = [] }
         @verbatim = []
         @report = []
-        Blocks.split(lines, number).each { |block| read(block) }
+        @unknown_markers = []
+        sections.each do |name, lines|
+          @section = name.to_s
+          @unknown_markers.concat(Markers.headings(lines, number).values)
+          Blocks.split(lines, number).each { |block| read(block) }
+        end
       end
 
       def messages
@@ -294,7 +320,7 @@ module Backfill
       end
 
       def record(block, status, register, reason)
-        @report << { 'status' => status, 'register' => register, 'heading' => block.first.strip,
+        @report << { 'status' => status, 'register' => register, 'section' => @section, 'heading' => block.first.strip,
                      'lines' => block.size, 'reason' => reason }.compact
       end
 
@@ -310,22 +336,18 @@ module Backfill
     def transcribe(document, source:, conversion: document.conversion)
       lines = document.paragraphs.flat_map { |paragraph| paragraph.to_s.lines(chomp: true) }
       sections = Sections.split(lines)
-      amendments = Amendments.new(sections[:amendments], source.number)
+      amendments = Amendments.new(sections.slice(:preamble, :amendments), source.number)
       {
         'meta.yaml' => meta(source),
         'amendments.yaml' => { 'messages' => amendments.messages },
         'general.yaml' => { 'messages' => General.messages(sections[:general]) },
-        REPORT_NAME => report(source, conversion, amendments.report, unknown_markers(sections, source.number))
+        REPORT_NAME => report(source, conversion, amendments.report, amendments.unknown_markers)
       }
     end
 
     def meta(source)
       # index.json gives the year only, so no publication_date is invented.
       { 'id' => source.number, 'publication_year' => source.year, 'languages' => { 'en' => true } }.compact
-    end
-
-    def unknown_markers(sections, number)
-      sections[:amendments].filter_map { |line| Markers.unknown(line, number) }
     end
 
     def report(source, conversion, blocks, markers)

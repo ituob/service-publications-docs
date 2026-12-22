@@ -130,9 +130,10 @@ RSpec.describe TranscribeIssue do # rubocop:disable Metrics/BlockLength
       'file' => 'T-SP-OB.597-1995-MSW-E.doc', 'sha256' => Digest::SHA256.file(original).hexdigest,
       'url' => 'https://example.invalid/597', 'conversion' => 'antiword'
     )
-    expect(report.fetch('summary')).to eq('supported' => 2, 'verbatim' => 1, 'failed' => 1, 'unknown_markers' => 1)
+    expect(report.fetch('summary')).to eq('supported' => 2, 'verbatim' => 2, 'failed' => 1, 'unknown_markers' => 1)
     expect(report.fetch('blocks').map { |block| block.values_at('status', 'heading') }).to eq(
-      [%w[supported P\ 3-4\ Exampleland\ LIR], %w[supported List\ No.\ 12],
+      [%w[verbatim Operational\ Bulletin\ No.\ 597],
+       %w[supported P\ 3-4\ Exampleland\ LIR], %w[supported List\ No.\ 12],
        %w[verbatim P\ 7\ Exampleland\ ADD], %w[failed P\ 9\ Otherland\ CHG]]
     )
     expect(report.fetch('unknown_markers')).to eq([{ 'raw_marker' => 'CHG', 'issue_number' => 597, 'era' => 'nineties',
@@ -146,9 +147,56 @@ RSpec.describe TranscribeIssue do # rubocop:disable Metrics/BlockLength
     expect(messages.map { |message| message.dig('target', 'publication') })
       .to eq(%w[E118_IIN Q708_ISPC LEGACY_VERBATIM])
     verbatim = messages.last.dig('contents', 'en', 'content').map { |node| node.dig('content', 0, 'text') }
-    expect(verbatim).to eq(['P 7 Exampleland ADD', '| Code | Service | Remarks |', '| 12 | Telex | none |',
+    expect(verbatim).to eq(['Operational Bulletin No. 597',
+                            'P 7 Exampleland ADD', '| Code | Service | Remarks |', '| 12 | Telex | none |',
                             'P 9 Otherland CHG', '| Country or area | Company name and address | IIN |',
                             '| Otherland | Other Telecom | 89 98 01 |'])
+  end
+
+  it 'keeps the lines before the first section heading as verbatim amendment blocks' do
+    body = <<~TEXT
+      Operational Bulletin No. 597
+      1.III.1995
+      P 7 Exampleland ADD
+      | Code | Service | Remarks |
+      | 12 | Telex | none |
+      GENERAL INFORMATION
+      TELEPHONE SERVICE
+      Some text.
+      AMENDMENTS TO SERVICE PUBLICATIONS
+      P 9 Exampleland ADD
+      | Code | Service | Remarks |
+      | 13 | Telex | none |
+    TEXT
+    transcribe(597, reader: reader_for(body))
+
+    verbatim = load('amendments.yaml').fetch('messages').last
+    expect(verbatim.dig('contents', 'en', 'content').map { |node| node.dig('content', 0, 'text') }).to eq(
+      ['Operational Bulletin No. 597', '1.III.1995', 'P 7 Exampleland ADD', '| Code | Service | Remarks |',
+       '| 12 | Telex | none |', 'P 9 Exampleland ADD', '| Code | Service | Remarks |', '| 13 | Telex | none |']
+    )
+    blocks = load('transcription-report.yaml').fetch('blocks')
+    expect(blocks.map { |block| block.values_at('status', 'section', 'heading') }).to eq(
+      [%w[verbatim preamble Operational\ Bulletin\ No.\ 597], %w[verbatim preamble P\ 7\ Exampleland\ ADD],
+       %w[verbatim amendments P\ 9\ Exampleland\ ADD]]
+    )
+  end
+
+  it 'does not read a trailing capitalised word in prose as an action marker' do
+    body = <<~TEXT
+      AMENDMENTS TO SERVICE PUBLICATIONS
+      P 9 Exampleland ADD
+      | Code | Service | Remarks |
+      | 13 | Telex | none |
+      Contact: Telecom Italia SPA
+    TEXT
+    transcribe(597, reader: reader_for(body))
+
+    report = load('transcription-report.yaml')
+    expect(report.fetch('unknown_markers')).to eq([])
+    expect(report.dig('summary', 'unknown_markers')).to eq(0)
+    expect(report.fetch('blocks').map { |block| block.values_at('heading', 'lines') })
+      .to eq([['P 9 Exampleland ADD', 4]])
   end
 
   it 'builds the same patches as the legacy adapter through build_ob_issues' do
