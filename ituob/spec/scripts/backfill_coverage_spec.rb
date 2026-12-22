@@ -94,6 +94,14 @@ RSpec.describe Backfill::Coverage do
     expect(YAML.safe_load(output).fetch('registers').keys).to eq(%w[e118 ispc])
   end
 
+  it 'leaves no TBD in feasibility.adoc and marks 1970s/1980s as having no held sources' do
+    adoc = File.read(File.expand_path('../../../docs/backfill/feasibility.adoc', __dir__))
+    expect(adoc).not_to include('TBD')
+    %w[1970s 1980s].each do |decade|
+      expect(adoc).to match(/=== #{decade}\n\nNo held sources \(№ 1–566\)\./)
+    end
+  end
+
   it 'marks a table the adapter rejects as unsupported with its reason' do
     table = Ituob::Legacy::TableLayout::Table.new(register: :ispc, header: %i[ispc name operator], rows: [], action: nil)
     allow(Ituob::Legacy::TableLayout).to receive(:read).and_return([table])
