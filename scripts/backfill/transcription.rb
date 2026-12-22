@@ -275,25 +275,51 @@ module Backfill
 
       module_function
 
-      # Every pipe row must be accounted for: exactly one header-like row (no
-      # cell in the key format), first among the pipe rows, whose columns are
-      # the adapter's, and every pipe row as wide as it. TableLayout mapped
-      # that header through the era aliases, which compare case-insensitively
-      # with whitespace squeezed, into table.header.
+      # A line of the block read as a table row, in the syntax it was printed in.
+      Row = Struct.new(:line, :syntax, :cells)
+
+      # Every table row must be accounted for: exactly one header-like row (no
+      # cell in the key format), first among the rows, whose columns are the
+      # adapter's, and every row as wide as it and in its syntax (pipe or
+      # whitespace columns). TableLayout mapped that header through the era
+      # aliases, which compare case-insensitively with whitespace squeezed,
+      # into table.header.
       def rows_problem(block, table)
-        rows = block.map(&:strip).select { |line| line.start_with?('|') }
+        rows = table_rows(block, table)
         return if rows.empty?
 
         format = KEYS.fetch(table.register).fetch(:format)
-        headers = rows.select { |row| cells(row).none? { |cell| format.match?(cell) } }
+        headers = rows.select { |row| row.cells.none? { |cell| format.match?(cell) } }
         header = headers.first
-        bad = headers[1] || rows.find { |row| cells(row).size != cells(header.to_s).size }
-        bad ||= header unless header == rows.first && adapter_columns?(table, header)
-        "table rows do not match one #{table.register} header: #{bad || 'none'}" if bad || header.nil?
+        return "table rows do not match one #{table.register} header: none" unless header
+
+        bad = headers[1] || rows.find { |row| row.cells.size != header.cells.size || row.syntax != header.syntax }
+        bad ||= header unless header.equal?(rows.first) && adapter_columns?(table, header.cells)
+        "table rows do not match one #{table.register} header: #{bad.line}" if bad
       end
 
-      def adapter_columns?(table, header)
-        labels = cells(header).map { |cell| cell.downcase.split.join(' ') }
+      # The lines Legacy::TableLayout can read as table rows: pipe rows, and
+      # tab- or two-space-separated lines that hold an identifier (it appends
+      # those as rows) or are as wide as the table header (a header or row of
+      # another table, which it skips). Headings are not rows.
+      def table_rows(block, table)
+        block.map(&:strip).filter_map do |line|
+          next if line.empty? || Blocks.heading?(line)
+          next Row.new(line, :pipe, cells(line)) if line.start_with?('|')
+
+          columns = line.split(line.include?("\t") ? "\t" : / {2,}/).map(&:strip)
+          Row.new(line, :whitespace, columns) if columns.size > 1 &&
+                                                 (identifier?(columns) || columns.size >= table.header.size)
+        end
+      end
+
+      def identifier?(columns)
+        identifiers = Ituob::Legacy::TableLayout::IDENTIFIERS.values
+        columns.any? { |cell| identifiers.any? { |identifier| identifier.match?(cell) } }
+      end
+
+      def adapter_columns?(table, header_cells)
+        labels = header_cells.map { |cell| cell.downcase.split.join(' ') }
         columns = COLUMNS.fetch(table.register)
         table.header.size == labels.size && labels.uniq == labels && (table.header - columns).empty?
       end
@@ -365,7 +391,7 @@ module Backfill
         return keep(block, 'verbatim', nil, problem) if problem
 
         parsed.each { |table, (content, _)| @structured[PUBLICATIONS.fetch(table.register)].concat(content) }
-        supported(block, tables.map { |table| table.register.to_s }.uniq.join(','))
+        supported(block, tables)
       rescue ArgumentError => e
         keep(block, e.message.match?(UNSUPPORTED_TABLE) ? 'verbatim' : 'failed', nil, e.message)
       rescue StandardError => e
@@ -388,22 +414,15 @@ module Backfill
 
       # Legacy::TableLayout skips lines that are neither a table row nor a
       # heading, so a note printed under a table is kept verbatim, after the
-      # block heading for context.
-      def supported(block, register)
-        prose = block.drop(1).reject { |line| table_line?(line) }
+      # block heading for context. The table rows are the ones the Gate checked.
+      def supported(block, tables)
+        register = tables.map { |table| table.register.to_s }.uniq.join(',')
+        rows = tables.flat_map { |table| Gate.table_rows(block, table).map(&:line) }
+        prose = block.drop(1).reject { |line| line.strip.empty? || Blocks.heading?(line) || rows.include?(line.strip) }
         return record(block, 'supported', register, nil) if prose.empty?
 
         @verbatim.concat(Prose.paragraphs([block.first, *prose]))
         record(block, 'supported', register, PROSE_KEPT, verbatim_lines: prose.size)
-      end
-
-      def table_line?(line)
-        text = line.strip
-        return true if text.empty? || text.start_with?('|') || Blocks.heading?(text)
-
-        cells = text.split(text.include?("\t") ? "\t" : / {2,}/).map(&:strip)
-        identifiers = Ituob::Legacy::TableLayout::IDENTIFIERS.values
-        cells.size > 1 && cells.any? { |cell| identifiers.any? { |identifier| identifier.match?(cell) } }
       end
 
       def table_lines(table)

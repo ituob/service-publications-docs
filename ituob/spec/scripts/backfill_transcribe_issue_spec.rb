@@ -263,6 +263,39 @@ RSpec.describe TranscribeIssue do # rubocop:disable Metrics/BlockLength
     expect(blocks.first['reason']).to start_with('table rows do not match one ispc header: | Note | see list | below |')
   end
 
+  it 'keeps a whitespace E.118 table followed by another whitespace table wholly verbatim' do
+    rows = ['P 3-4 Exampleland LIR', 'Country or area  Company name and address  IIN',
+            'Exampleland  Example Telecom  89 99 01', 'Code  Service  Number', 'Zone 1  Telex  89 12']
+    transcribe(597, reader: reader_for(['AMENDMENTS TO SERVICE PUBLICATIONS', *rows].join("\n")))
+
+    expect(verbatim_texts).to eq(rows)
+    block = load('transcription-report.yaml').fetch('blocks').first
+    expect(block.values_at('status', 'lines')).to eq(['verbatim', 5])
+    expect(block['reason']).to eq('table rows do not match one e118 header: Code  Service  Number')
+  end
+
+  it 'keeps a pipe E.118 table with a whitespace row under it wholly verbatim' do
+    rows = ['P 3-4 Exampleland LIR', '| Country or area | Company name and address | IIN |',
+            '| Exampleland | Example Telecom | 89 99 01 |', 'Zone 1  Telex  89 12']
+    transcribe(597, reader: reader_for(['AMENDMENTS TO SERVICE PUBLICATIONS', *rows].join("\n")))
+
+    expect(verbatim_texts).to eq(rows)
+    block = load('transcription-report.yaml').fetch('blocks').first
+    expect(block.values_at('status', 'reason'))
+      .to eq(['verbatim', 'table rows do not match one e118 header: Zone 1  Telex  89 12'])
+  end
+
+  it 'reads a whitespace E.118 table as structure without copying its header as prose' do
+    rows = ['P 3-4 Exampleland LIR', 'Country or area  Company name and address  IIN',
+            'Exampleland  Example Telecom  89 99 01']
+    transcribe(597, reader: reader_for(['AMENDMENTS TO SERVICE PUBLICATIONS', *rows].join("\n")))
+
+    messages = load('amendments.yaml').fetch('messages')
+    expect(messages.map { |message| message.dig('target', 'publication') }).to eq(%w[E118_IIN])
+    block = load('transcription-report.yaml').fetch('blocks').first
+    expect(block.values_at('status', 'register', 'reason')).to eq(['supported', 'e118', nil])
+  end
+
   it 'keeps a block verbatim when a parsed entry fails the adapter key format' do
     rows = ['P 3-4 Exampleland LIR', '| Country or area | Company name and address | IIN |',
             '| Exampleland | 89 99 03 | Remarks |']
