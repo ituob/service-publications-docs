@@ -1,0 +1,194 @@
+# frozen_string_literal: true
+
+require 'spec_helper'
+require 'digest'
+require 'fileutils'
+require 'json'
+require 'open3'
+require 'rbconfig'
+require 'tmpdir'
+require 'yaml'
+require_relative '../../../scripts/backfill/transcribe_issue'
+
+RSpec.describe TranscribeIssue do # rubocop:disable Metrics/BlockLength
+  let(:repo_root) { File.expand_path('../../..', __dir__) }
+  let(:original) { File.join(repo_root, 'ituob/spec/fixtures/legacy_doc/T-SP-OB.597-1995-MSW-E.doc') }
+  let(:legacy_fixtures) { File.join(repo_root, 'ituob/spec/fixtures/legacy') }
+  let(:supported_text) do
+    <<~TEXT
+      P 3-4 Exampleland LIR
+      | Country or area | Company name and address | IIN |
+      | Exampleland | Example Telecom | 89 99 01 |
+      | Exampleland | Example Telecom | 89 99 02 |
+      List No. 12
+      Exampleland ADD
+      | ISPC | Signalling point name | Operator |
+      | 2-100-1 | Town Centre | Example Operator |
+    TEXT
+  end
+  let(:text) do
+    <<~TEXT
+      Operational Bulletin No. 597
+      GENERAL INFORMATION
+      TELEPHONE SERVICE
+      Exampleland, Ministry of Communications: new dialling plan.
+      AMENDMENTS TO SERVICE PUBLICATIONS
+      #{supported_text}
+      P 7 Exampleland ADD
+      | Code | Service | Remarks |
+      | 12 | Telex | none |
+      P 9 Otherland CHG
+      | Country or area | Company name and address | IIN |
+      | Otherland | Other Telecom | 89 98 01 |
+    TEXT
+  end
+
+  def reader_for(body)
+    Class.new do
+      define_singleton_method(:read) do |path|
+        Ituob::SourceDocuments::Document.new(source_path: path, paragraphs: body.lines(chomp: true),
+                                             tables: [], conversion: :antiword)
+      end
+    end
+  end
+
+  def write_refs(root, sha256: Digest::SHA256.file(original).hexdigest)
+    folder = FileUtils.mkdir_p(File.join(root, 'OB-issues', 'T-SP-OB.597-1995')).first
+    FileUtils.cp(original, folder)
+    index = { 597 => 1995, 669 => 1998 }.to_h do |number, year|
+      [number.to_s, { 'year' => year, 'url' => "https://example.invalid/#{number}" }]
+    end
+    File.write(File.join(root, 'OB-issues', 'index.json'), JSON.generate(index))
+    rows = %w[E F].map do |language|
+      { 'issue' => 597, 'year' => 1995, 'file' => "T-SP-OB.597-1995-MSW-#{language}.doc", 'sha256' => sha256 }
+    end
+    File.write(File.join(root, 'OB-issues', 'manifest.jsonl'), rows.map { |row| "#{JSON.generate(row)}\n" }.join)
+  end
+
+  def write_inventory(path)
+    rows = [{ 'number' => 597, 'class' => 'unresolved' }, { 'number' => 669, 'class' => 'a' }]
+    File.write(path, YAML.dump('inventory' => rows))
+  end
+
+  def load(name)
+    YAML.safe_load_file(File.join(@issue_dir, name))
+  end
+
+  def transcribe(*numbers, reader:)
+    described_class.run([*numbers.map(&:to_s), '--out', @data, '--refs', @refs, '--inventory', @inventory],
+                        reader: reader)
+  end
+
+  def run_build
+    scratch = FileUtils.mkdir_p(File.join(@dir, 'repo', 'scripts')).first
+    FileUtils.cp(File.join(repo_root, 'scripts/build_ob_issues.rb'), scratch)
+    File.symlink(File.join(repo_root, 'ituob'), File.join(@dir, 'repo', 'ituob'))
+    env = { 'ITU_OB_DATA_ROOT' => @data, 'OB_ISSUES_OUT_PATH' => @out, 'CUTOVER_EDITION' => nil }
+    _out, err, status = Open3.capture3(env, RbConfig.ruby, File.join(scratch, 'build_ob_issues.rb'))
+    expect(status.success?).to be(true), err
+  end
+
+  def built_files
+    Dir.glob('*/[0-9][0-9][0-9]-*.yaml', base: File.join(@out, '597')).sort
+  end
+
+  # build_ob_issues writes one file per parsed action (one per E.118 row);
+  # a legacy patch holds every row of its printed table.
+  def built_patches
+    built_files.map { |relative| YAML.safe_load_file(File.join(@out, '597', relative)) }
+               .group_by { |patch| [patch.dig('data', '_class'), patch['type']] }
+               .map { |key, patches| [*key, patches.flat_map { |patch| patch.dig('data', 'entries') }] }
+  end
+
+  def summarize(patches)
+    patches.map { |patch| [patch.dig('data', '_class'), patch['type'], patch.dig('data', 'entries')] }
+  end
+
+  around do |example|
+    Dir.mktmpdir('transcribe-issue') do |dir|
+      @dir = dir
+      @refs = File.join(dir, 'refs')
+      @data = File.join(dir, 'itu-ob-data')
+      @out = File.join(dir, 'ob-issues')
+      @inventory = File.join(dir, 'inventory.yaml')
+      @issue_dir = File.join(@data, 'issues', '597')
+      write_refs(@refs)
+      write_inventory(@inventory)
+      example.run
+    end
+  end
+
+  it 'writes meta, amendments, general and a report with the refs provenance' do
+    expect(transcribe(597, reader: reader_for(text))).to eq([@issue_dir])
+
+    expect(load('meta.yaml')).to eq('id' => 597, 'publication_year' => 1995, 'languages' => { 'en' => true })
+    general = load('general.yaml').fetch('messages')
+    expect(general.map { |message| [message['type'], message.dig('title', 'en')] })
+      .to eq([%w[custom TELEPHONE\ SERVICE]])
+    report = load('transcription-report.yaml')
+    expect(report.fetch('source')).to eq(
+      'file' => 'T-SP-OB.597-1995-MSW-E.doc', 'sha256' => Digest::SHA256.file(original).hexdigest,
+      'url' => 'https://example.invalid/597', 'conversion' => 'antiword'
+    )
+    expect(report.fetch('summary')).to eq('supported' => 2, 'verbatim' => 1, 'failed' => 1, 'unknown_markers' => 1)
+    expect(report.fetch('blocks').map { |block| block.values_at('status', 'heading') }).to eq(
+      [%w[supported P\ 3-4\ Exampleland\ LIR], %w[supported List\ No.\ 12],
+       %w[verbatim P\ 7\ Exampleland\ ADD], %w[failed P\ 9\ Otherland\ CHG]]
+    )
+    expect(report.fetch('unknown_markers')).to eq([{ 'raw_marker' => 'CHG', 'issue_number' => 597, 'era' => 'nineties',
+                                                     'reason' => 'not in c6 catalogue (not yet assessed)' }])
+  end
+
+  it 'keeps an unsupported table verbatim as a textual amendment' do
+    transcribe(597, reader: reader_for(text))
+
+    messages = load('amendments.yaml').fetch('messages')
+    expect(messages.map { |message| message.dig('target', 'publication') })
+      .to eq(%w[E118_IIN Q708_ISPC LEGACY_VERBATIM])
+    verbatim = messages.last.dig('contents', 'en', 'content').map { |node| node.dig('content', 0, 'text') }
+    expect(verbatim).to eq(['P 7 Exampleland ADD', '| Code | Service | Remarks |', '| 12 | Telex | none |',
+                            'P 9 Otherland CHG', '| Country or area | Company name and address | IIN |',
+                            '| Otherland | Other Telecom | 89 98 01 |'])
+  end
+
+  it 'builds the same patches as the legacy adapter through build_ob_issues' do
+    transcribe(597, reader: reader_for(text))
+    run_build
+
+    document = Ituob::SourceDocuments::Document.new(paragraphs: supported_text.lines(chomp: true), tables: [])
+    expected = Ituob::Legacy::AmendmentAdapter.changes(document, issue_number: 597)
+    expect(built_files).to eq(%w[e118-iin/001-LIR.yaml e118-iin/002-LIR.yaml q708-ispc/001-ADD.yaml])
+    expect(built_patches).to eq(summarize(expected))
+    expect(File.read(File.join(@out, '597', 'legacy-verbatim', 'text.yaml'))).to include('| 12 | Telex | none |')
+  end
+
+  it 'refuses a class (a) corpus number before reading or writing anything' do
+    reader = reader_for(text)
+    expect(reader).not_to receive(:read)
+
+    expect { transcribe(597, 669, reader: reader) }
+      .to raise_error(Backfill::Transcription::Refused, /class \(a\).*669.*never re-extracted/)
+    expect(Dir.exist?(@data)).to be(false)
+  end
+
+  it 'refuses an original whose sha256 differs from the refs manifest' do
+    write_refs(@refs, sha256: 'a' * 64)
+
+    expect { transcribe(597, reader: reader_for(text)) }
+      .to raise_error(Backfill::Transcription::Refused, /sha256 .*the refs manifest says a{64}/)
+  end
+
+  it 'transcribes the real № 597 original into exactly the two demo patches' do
+    skip 'antiword is not installed' unless Ituob::SourceDocuments::AntiwordConverter.available?
+    names = %w[ob597_e118_lir.yaml ob597_ispc_add.yaml]
+    unless names.all? { |name| File.file?(File.join(legacy_fixtures, name)) }
+      skip 'Waiting for the № 597 demo patch fixtures (Legacy::TableLayout parser card)'
+    end
+
+    transcribe(597, reader: Ituob::SourceDocuments::DocReader)
+    run_build
+
+    demo = names.map { |name| YAML.safe_load_file(File.join(legacy_fixtures, name)) }
+    expect(built_patches).to match_array(summarize(demo))
+  end
+end

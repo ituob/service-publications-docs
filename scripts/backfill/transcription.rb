@@ -1,0 +1,350 @@
+# frozen_string_literal: true
+
+require 'digest'
+require 'fileutils'
+require 'json'
+require 'open3'
+require 'set'
+require 'yaml'
+$LOAD_PATH.unshift(File.expand_path('../../ituob/lib', __dir__))
+require 'ituob'
+require 'ituob/legacy'
+require 'ituob/legacy/table_layout' # registers the era ranges in Legacy::Eras
+
+module Backfill
+  # Phase C (spd#149): turn one refs original into an itu-ob-data issue
+  # directory (meta.yaml, amendments.yaml, general.yaml) plus a report.
+  module Transcription
+    class Refused < StandardError; end
+
+    REPORT_NAME = 'transcription-report.yaml'
+
+    # The refs original for one issue, with its provenance.
+    Source = Struct.new(:number, :year, :url, :path, :file, :sha256, :refs_commit, keyword_init: true)
+
+    # Find the English original in a service-publications-refs checkout.
+    module Refs
+      ENGLISH = /-E\.docx?\z/i
+
+      module_function
+
+      def source(root, number)
+        entry = index(root).fetch(number.to_s) { raise Refused, "№ #{number} is not in the refs index.json" }
+        row = english_row(root, number)
+        path = locate(root, row.fetch('file'))
+        verify_digest(path, row.fetch('sha256'))
+        Source.new(number: number, year: entry['year'], url: row['url'] || entry['url'], path: path,
+                   file: row.fetch('file'), sha256: row.fetch('sha256').downcase, refs_commit: commit(root))
+      end
+
+      def index(root)
+        JSON.parse(File.read(File.join(root, 'OB-issues', 'index.json')))
+      end
+
+      def english_row(root, number)
+        rows = File.foreach(File.join(root, 'OB-issues', 'manifest.jsonl')).filter_map do |line|
+          JSON.parse(line) unless line.strip.empty?
+        end
+        rows.find { |row| row['issue'] == number && row['file'].to_s.match?(ENGLISH) } ||
+          raise(Refused, "№ #{number} has no English .doc or .docx original in the refs manifest")
+      end
+
+      def locate(root, file)
+        folder = file[/\AT-SP-OB\.\d+-\d{4}/]
+        direct = File.join(root, 'OB-issues', folder.to_s, file)
+        return direct if folder && File.file?(direct)
+
+        Dir.glob(File.join(root, 'OB-issues', '**', file)).first ||
+          raise(Refused, "#{file} is in the refs manifest but not in the refs checkout")
+      end
+
+      def verify_digest(path, expected)
+        actual = Digest::SHA256.file(path).hexdigest
+        return if actual.casecmp?(expected)
+
+        raise Refused, "#{path} has sha256 #{actual}, the refs manifest says #{expected}"
+      end
+
+      def commit(root)
+        output, _error, status = Open3.capture3('git', '-C', root, 'rev-parse', 'HEAD')
+        status.success? ? output.strip : nil
+      rescue SystemCallError
+        nil
+      end
+    end
+
+    # Class (a) numbers are the corpus issues; they are never re-extracted.
+    module Corpus
+      module_function
+
+      def class_a(inventory_path)
+        YAML.safe_load_file(inventory_path).fetch('inventory')
+            .select { |row| row['class'] == 'a' }.to_set { |row| row['number'] }
+      end
+
+      def refuse_class_a!(numbers, class_a)
+        corpus = numbers.select { |number| class_a.include?(number) }
+        return if corpus.empty?
+
+        raise Refused, "Refusing class (a) corpus issues #{corpus.join(', ')}: they are never re-extracted"
+      end
+    end
+
+    # ProseMirror nodes for verbatim text.
+    module Prose
+      module_function
+
+      def doc(content)
+        { 'type' => 'doc', 'content' => content }
+      end
+
+      def paragraph(text)
+        { 'type' => 'paragraph', 'content' => [{ 'type' => 'text', 'text' => text }] }
+      end
+
+      def paragraphs(lines)
+        lines.map(&:strip).reject(&:empty?).map { |line| paragraph(line) }
+      end
+    end
+
+    # Exposes the adapter's ProseMirror, which the model parsers (and so
+    # build_ob_issues) already accept, instead of copying it here.
+    class TableContent < Ituob::Legacy::AmendmentAdapter
+      public :prosemirror
+
+      def content
+        prosemirror(@table.register == :e118 ? E118_COLUMNS : ISPC_COLUMNS).fetch('content')
+      end
+    end
+
+    # Splits the document into its GENERAL INFORMATION and AMENDMENTS sections.
+    module Sections
+      GENERAL = ['GENERAL INFORMATION'].freeze
+      AMENDMENTS = ['AMENDMENTS', 'AMENDMENTS TO SERVICE PUBLICATIONS'].freeze
+
+      module_function
+
+      # Without either heading the whole text is read as amendments.
+      def split(lines)
+        sections = { general: [], amendments: [] }
+        current = headings?(lines) ? nil : :amendments
+        lines.each do |line|
+          heading = section_for(line)
+          next current = heading if heading
+
+          sections[current] << line if current
+        end
+        sections
+      end
+
+      def headings?(lines)
+        lines.any? { |line| section_for(line) }
+      end
+
+      def section_for(line)
+        label = line.split.join(' ').upcase
+        return :general if GENERAL.include?(label)
+
+        :amendments if AMENDMENTS.include?(label)
+      end
+    end
+
+    # GENERAL INFORMATION subsections as freeform `custom` messages.
+    module General
+      module_function
+
+      def messages(lines)
+        groups = lines.slice_before { |line| subheading?(line) }.to_a
+        groups.filter_map do |group|
+          title = subheading?(group.first) ? group.shift.strip : 'General information'
+          content = Prose.paragraphs(group)
+          next if content.empty? && title == 'General information'
+
+          { 'type' => 'custom', 'title' => { 'en' => title }, 'contents' => { 'en' => Prose.doc(content) } }
+        end
+      end
+
+      def subheading?(line)
+        text = line.strip
+        !text.start_with?('|') && text.length <= 80 && text.match?(/[A-Z]{3}/) && text == text.upcase
+      end
+    end
+
+    # Action markers in amendment headings that the era catalogue does not know.
+    module Markers
+      TRAILING = /(?:\A|[[:space:]])(?<token>[A-Z]{3})\z/
+      NON_MARKERS = %w[ITU THE].freeze
+
+      module_function
+
+      def era(number)
+        eras = Ituob::Legacy::Eras
+        return :nineties if eras::NINETIES.cover?(number)
+
+        :noughties if eras::NOUGHTIES.cover?(number)
+      end
+
+      def unknown(line, number)
+        token = candidate(line)
+        return unless token
+
+        era = era(number)
+        return uncatalogued(token, number) if era.nil?
+
+        result = Ituob::Legacy::ActionMarkers.resolve(token, issue_number: number, era: era)
+        return unless result.is_a?(Ituob::Legacy::ActionMarkers::Finding)
+
+        result.to_h.transform_keys(&:to_s).merge('era' => era.to_s)
+      end
+
+      def candidate(line)
+        text = line.strip
+        return if text.start_with?('|')
+
+        token = text[TRAILING, :token]
+        token unless NON_MARKERS.include?(token)
+      end
+
+      def uncatalogued(token, number)
+        { 'raw_marker' => token, 'issue_number' => number,
+          'reason' => 'no legacy marker catalogue covers this issue' }
+      end
+    end
+
+    # One amendment block: its heading lines and the printed lines under them.
+    module Blocks
+      module_function
+
+      def split(lines, number)
+        blocks = []
+        previous_heading = false
+        lines.each do |line|
+          heading = heading?(line, number)
+          blocks << [] if blocks.empty? || (heading && !previous_heading)
+          blocks.last << line
+          previous_heading = heading
+        end
+        blocks
+      end
+
+      def heading?(line, number)
+        text = line.strip
+        return false if text.start_with?('|')
+
+        layout = Ituob::Legacy::TableLayout
+        text.match?(layout::ACTION_SUFFIX) || text.match?(layout::ACTION_PREFIX) ||
+          text.match?(/\A#{layout::POSITION}/) || !Markers.unknown(text, number).nil?
+      end
+    end
+
+    # Reads each amendment block through Legacy::TableLayout. Supported tables
+    # become structured messages; everything else is kept verbatim.
+    class Amendments
+      PUBLICATIONS = { e118: 'E118_IIN', ispc: 'Q708_ISPC' }.freeze
+      VERBATIM_PUBLICATION = 'LEGACY_VERBATIM'
+      UNSUPPORTED_TABLE = /Row without a table header/
+
+      attr_reader :report
+
+      def initialize(lines, number)
+        @number = number
+        @structured = Hash.new { |hash, key| hash[key] = [] }
+        @verbatim = []
+        @report = []
+        Blocks.split(lines, number).each { |block| read(block) }
+      end
+
+      def messages
+        structured = @structured.map { |publication, content| message(publication, content) }
+        verbatim = @verbatim.empty? ? [] : [message(VERBATIM_PUBLICATION, @verbatim)]
+        structured + verbatim
+      end
+
+      private
+
+      def read(block)
+        tables = layout(block)
+        return keep(block, 'verbatim', nil, 'no table an adapter supports') if tables.empty?
+
+        contents = tables.map { |table| structured_content(table) }
+        tables.zip(contents).each { |table, content| @structured[PUBLICATIONS.fetch(table.register)].concat(content) }
+        record(block, 'supported', tables.map { |table| table.register.to_s }.uniq.join(','), nil)
+      rescue ArgumentError => e
+        keep(block, e.message.match?(UNSUPPORTED_TABLE) ? 'verbatim' : 'failed', nil, e.message)
+      rescue StandardError => e
+        keep(block, 'failed', nil, "#{e.class}: #{e.message}")
+      end
+
+      def layout(block)
+        document = Ituob::SourceDocuments::Document.new(paragraphs: block, tables: [])
+        Ituob::Legacy::TableLayout.read(document, issue_number: @number)
+      end
+
+      # #change raises when the model parser gets no entries, so only
+      # tables the adapter can turn into patches are kept as structure.
+      def structured_content(table)
+        adapter = TableContent.new(table, @number)
+        adapter.change
+        adapter.content
+      end
+
+      def keep(block, status, register, reason)
+        @verbatim.concat(Prose.paragraphs(block))
+        record(block, status, register, reason)
+      end
+
+      def record(block, status, register, reason)
+        @report << { 'status' => status, 'register' => register, 'heading' => block.first.strip,
+                     'lines' => block.size, 'reason' => reason }.compact
+      end
+
+      def message(publication, content)
+        { 'type' => 'amendment', 'target' => { 'publication' => publication },
+          'contents' => { 'en' => Prose.doc(content) } }
+      end
+    end
+
+    module_function
+
+    # Returns the four documents written for one issue.
+    def transcribe(document, source:, conversion: document.conversion)
+      lines = document.paragraphs.flat_map { |paragraph| paragraph.to_s.lines(chomp: true) }
+      sections = Sections.split(lines)
+      amendments = Amendments.new(sections[:amendments], source.number)
+      {
+        'meta.yaml' => meta(source),
+        'amendments.yaml' => { 'messages' => amendments.messages },
+        'general.yaml' => { 'messages' => General.messages(sections[:general]) },
+        REPORT_NAME => report(source, conversion, amendments.report, unknown_markers(sections, source.number))
+      }
+    end
+
+    def meta(source)
+      # index.json gives the year only, so no publication_date is invented.
+      { 'id' => source.number, 'publication_year' => source.year, 'languages' => { 'en' => true } }.compact
+    end
+
+    def unknown_markers(sections, number)
+      sections[:amendments].filter_map { |line| Markers.unknown(line, number) }
+    end
+
+    def report(source, conversion, blocks, markers)
+      summary = %w[supported verbatim failed].to_h { |status| [status, blocks.count { |b| b['status'] == status }] }
+      {
+        'issue' => source.number,
+        'source' => { 'file' => source.file, 'sha256' => source.sha256, 'url' => source.url,
+                      'refs_commit' => source.refs_commit, 'conversion' => conversion&.to_s }.compact,
+        'summary' => summary.merge('unknown_markers' => markers.size),
+        'blocks' => blocks,
+        'unknown_markers' => markers
+      }
+    end
+
+    def write(root, number, files)
+      directory = File.join(root, 'issues', number.to_s)
+      FileUtils.mkdir_p(directory)
+      files.each { |name, data| File.write(File.join(directory, name), YAML.dump(data).sub(/\A---\n/, '')) }
+      directory
+    end
+  end
+end
