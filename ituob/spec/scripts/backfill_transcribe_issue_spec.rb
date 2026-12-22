@@ -235,6 +235,72 @@ RSpec.describe TranscribeIssue do # rubocop:disable Metrics/BlockLength
     expect(blocks.map { |block| block.values_at('status', 'lines', 'verbatim_lines') }).to eq([['supported', 4, 1]])
   end
 
+  def verbatim_texts
+    messages = load('amendments.yaml').fetch('messages')
+    expect(messages.map { |message| message.dig('target', 'publication') }).to eq(%w[LEGACY_VERBATIM])
+    messages.last.dig('contents', 'en', 'content').map { |node| node.dig('content', 0, 'text') }
+  end
+
+  it 'keeps an E.118 table followed directly by another table wholly verbatim' do
+    rows = ['P 3-4 Exampleland LIR', '| Country or area | Company name and address | IIN |',
+            '| Exampleland | Example Telecom | 89 99 01 |', '| Code | Service | Remarks |', '| 12 | Telex | none |']
+    transcribe(597, reader: reader_for(['AMENDMENTS TO SERVICE PUBLICATIONS', *rows].join("\n")))
+
+    expect(verbatim_texts).to eq(rows)
+    block = load('transcription-report.yaml').fetch('blocks').first
+    expect(block.values_at('status', 'lines')).to eq(['verbatim', 5])
+    expect(block['reason']).to start_with('table rows do not match one e118 header: | Code | Service | Remarks |')
+  end
+
+  it 'keeps an ISPC table with a header-like note row wholly verbatim' do
+    rows = ['List No. 12', 'Exampleland ADD', '| ISPC | Signalling point name | Operator |',
+            '| 2-100-1 | Town Centre | Example Operator |', '| Note | see list | below |']
+    transcribe(597, reader: reader_for(['AMENDMENTS TO SERVICE PUBLICATIONS', *rows].join("\n")))
+
+    expect(verbatim_texts).to eq(rows)
+    blocks = load('transcription-report.yaml').fetch('blocks')
+    expect(blocks.map { |block| block['status'] }).to eq(%w[verbatim])
+    expect(blocks.first['reason']).to start_with('table rows do not match one ispc header: | Note | see list | below |')
+  end
+
+  it 'keeps a block verbatim when a parsed entry fails the adapter key format' do
+    rows = ['P 3-4 Exampleland LIR', '| Country or area | Company name and address | IIN |',
+            '| Exampleland | 89 99 03 | Remarks |']
+    transcribe(597, reader: reader_for(['AMENDMENTS TO SERVICE PUBLICATIONS', *rows].join("\n")))
+
+    expect(verbatim_texts).to eq(rows)
+    block = load('transcription-report.yaml').fetch('blocks').first
+    expect(block.values_at('status', 'reason'))
+      .to eq(['verbatim', 'rows failed adapter validation: | Exampleland | 89 99 03 | Remarks |'])
+  end
+
+  it 'reports a conversion error for one number and writes no issue directory' do
+    reader = Class.new do
+      define_singleton_method(:read) do |path|
+        raise Ituob::SourceDocuments::AntiwordConverter::ConversionError, "antiword could not read #{path}: bad"
+      end
+    end
+
+    expect { transcribe(597, reader: reader) }
+      .to raise_error(Backfill::Transcription::ReadFailed, /\A№ 597: antiword could not read .*: bad\z/)
+    expect(Dir.exist?(@issue_dir)).to be(false)
+  end
+
+  it 'exits non-zero with one line naming the number when the original cannot be read' do
+    FileUtils.mkdir_p(File.join(@dir, 'bin'))
+    File.write(File.join(@dir, 'bin', 'antiword'), "#!/bin/sh\necho 'not a Word file' >&2\nexit 1\n")
+    File.chmod(0o755, File.join(@dir, 'bin', 'antiword'))
+    env = { 'PATH' => "#{File.join(@dir, 'bin')}:#{ENV.fetch('PATH')}" }
+    script = File.join(repo_root, 'scripts/backfill/transcribe_issue.rb')
+    _out, err, status = Open3.capture3(env, RbConfig.ruby, script, '597', '--out', @data, '--refs', @refs,
+                                       '--inventory', @inventory)
+
+    expect(status.success?).to be(false)
+    expect(err.lines.size).to eq(1)
+    expect(err).to start_with('№ 597: ')
+    expect(Dir.exist?(@issue_dir)).to be(false)
+  end
+
   it 'builds the same patches as the legacy adapter through build_ob_issues' do
     transcribe(597, reader: reader_for(text))
     run_build

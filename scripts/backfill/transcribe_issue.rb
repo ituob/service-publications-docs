@@ -31,22 +31,43 @@ module TranscribeIssue
     options.merge(numbers: argv.map(&:to_i).uniq)
   end
 
+  # What DocReader raises when an original cannot be read: antiword or
+  # soffice failing, a .docx without word/document.xml, an unreadable file.
+  READ_ERRORS = [
+    Ituob::SourceDocuments::AntiwordConverter::ConversionError,
+    Ituob::SourceDocuments::LegacyDocConverter::ConversionError,
+    RuntimeError, SystemCallError, (Zip::Error if defined?(Zip::Error))
+  ].compact.freeze
+
+  # Transcribes every number it can read. Numbers whose original cannot be
+  # read get no issue directory and are listed, one line each, in ReadFailed.
   def run(argv, reader: Ituob::SourceDocuments::DocReader)
     opts = options(argv)
     transcription = Backfill::Transcription
     transcription::Corpus.refuse_class_a!(opts[:numbers], transcription::Corpus.class_a(opts[:inventory]))
     sources = opts[:numbers].map { |number| transcription::Refs.source(opts[:refs], number) }
-    sources.map do |source|
-      files = transcription.transcribe(reader.read(source.path), source: source)
-      transcription.write(opts[:out], source.number, files)
+    failures = []
+    directories = sources.filter_map do |source|
+      document = read(reader, source, failures)
+      transcription.write(opts[:out], source.number, transcription.transcribe(document, source: source)) if document
     end
+    raise transcription::ReadFailed, failures.join("\n") unless failures.empty?
+
+    directories
+  end
+
+  def read(reader, source, failures)
+    reader.read(source.path)
+  rescue *READ_ERRORS => e
+    failures << "№ #{source.number}: #{e.message.lines.first.to_s.strip}"
+    nil
   end
 end
 
 if $PROGRAM_NAME == __FILE__
   begin
     TranscribeIssue.run(ARGV.dup).each { |directory| puts directory }
-  rescue Backfill::Transcription::Refused, ArgumentError => e
+  rescue Backfill::Transcription::Refused, Backfill::Transcription::ReadFailed, ArgumentError => e
     abort e.message
   end
 end

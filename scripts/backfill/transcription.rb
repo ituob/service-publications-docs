@@ -16,6 +16,8 @@ module Backfill
   # directory (meta.yaml, amendments.yaml, general.yaml) plus a report.
   module Transcription
     class Refused < StandardError; end
+    # One line per number whose original could not be read.
+    class ReadFailed < StandardError; end
 
     REPORT_NAME = 'transcription-report.yaml'
 
@@ -257,8 +259,64 @@ module Backfill
       end
     end
 
-    # Reads each amendment block through Legacy::TableLayout. Supported tables
-    # become structured messages; everything else is kept verbatim.
+    # The one test for whether a block may become structured output. A block
+    # that fails any check goes word for word into LEGACY_VERBATIM; part of a
+    # block is never emitted as structure.
+    module Gate
+      # These key-field formats are the gate for structured output: every
+      # entry the adapter parses must match its register's format.
+      E118_KEY = { field: 'issue_id_number', format: /\A\d{2}(?:\s?\d{2,})+\z/ }.freeze
+      # The ISPC zone-area-point form Legacy::TableLayout::IDENTIFIERS[:ispc]
+      # already uses to recognise Q.708 rows.
+      ISPC_KEY = { field: 'ipsc', format: /\A\d-\d{3}-\d\z/ }.freeze
+      KEYS = { e118: E118_KEY, ispc: ISPC_KEY }.freeze
+      COLUMNS = { e118: Ituob::Legacy::AmendmentAdapter::E118_COLUMNS,
+                  ispc: Ituob::Legacy::AmendmentAdapter::ISPC_COLUMNS }.freeze
+
+      module_function
+
+      # Every pipe row must be accounted for: exactly one header-like row (no
+      # cell in the key format), first among the pipe rows, whose columns are
+      # the adapter's, and every pipe row as wide as it. TableLayout mapped
+      # that header through the era aliases, which compare case-insensitively
+      # with whitespace squeezed, into table.header.
+      def rows_problem(block, table)
+        rows = block.map(&:strip).select { |line| line.start_with?('|') }
+        return if rows.empty?
+
+        format = KEYS.fetch(table.register).fetch(:format)
+        headers = rows.select { |row| cells(row).none? { |cell| format.match?(cell) } }
+        header = headers.first
+        bad = headers[1] || rows.find { |row| cells(row).size != cells(header.to_s).size }
+        bad ||= header unless header == rows.first && adapter_columns?(table, header)
+        "table rows do not match one #{table.register} header: #{bad || 'none'}" if bad || header.nil?
+      end
+
+      def adapter_columns?(table, header)
+        labels = cells(header).map { |cell| cell.downcase.split.join(' ') }
+        columns = COLUMNS.fetch(table.register)
+        table.header.size == labels.size && labels.uniq == labels && (table.header - columns).empty?
+      end
+
+      # The first parsed entry whose key field is not in the adapter's format,
+      # shown as its printed row.
+      def entries_problem(table, entries)
+        key = KEYS.fetch(table.register)
+        entry = entries.find { |candidate| !key.fetch(:format).match?(candidate[key.fetch(:field)].to_s.strip) }
+        return unless entry
+
+        value = entry[key.fetch(:field)].to_s.strip
+        row = table.rows.find { |cells| cells.map(&:strip).include?(value) }
+        "rows failed adapter validation: #{row ? "| #{row.join(' | ')} |" : "#{key.fetch(:field)} #{value.inspect}"}"
+      end
+
+      def cells(row)
+        row.delete_prefix('|').delete_suffix('|').split('|', -1).map(&:strip)
+      end
+    end
+
+    # Reads each amendment block through Legacy::TableLayout. Blocks that
+    # pass the Gate become structured messages; everything else is verbatim.
     class Amendments
       PUBLICATIONS = { e118: 'E118_IIN', ispc: 'Q708_ISPC' }.freeze
       VERBATIM_PUBLICATION = 'LEGACY_VERBATIM'
@@ -299,8 +357,14 @@ module Backfill
         tables = layout(block)
         return keep(block, 'verbatim', nil, 'no table an adapter supports') if tables.empty?
 
-        contents = tables.map { |table| structured_content(table) }
-        tables.zip(contents).each { |table, content| @structured[PUBLICATIONS.fetch(table.register)].concat(content) }
+        problem = tables.lazy.filter_map { |table| Gate.rows_problem(block, table) }.first
+        return keep(block, 'verbatim', nil, problem) if problem
+
+        parsed = tables.zip(tables.map { |table| structured_content(table) })
+        problem = parsed.lazy.filter_map { |table, (_, entries)| Gate.entries_problem(table, entries) }.first
+        return keep(block, 'verbatim', nil, problem) if problem
+
+        parsed.each { |table, (content, _)| @structured[PUBLICATIONS.fetch(table.register)].concat(content) }
         supported(block, tables.map { |table| table.register.to_s }.uniq.join(','))
       rescue ArgumentError => e
         keep(block, e.message.match?(UNSUPPORTED_TABLE) ? 'verbatim' : 'failed', nil, e.message)
@@ -315,10 +379,11 @@ module Backfill
 
       # #change raises when the model parser gets no entries, so only
       # tables the adapter can turn into patches are kept as structure.
+      # Returns the ProseMirror content and the parsed entries for the Gate.
       def structured_content(table)
         adapter = TableContent.new(table, @number)
-        adapter.change
-        adapter.content
+        entries = adapter.change.dig('data', 'entries')
+        [adapter.content, entries]
       end
 
       # Legacy::TableLayout skips lines that are neither a table row nor a
@@ -394,11 +459,18 @@ module Backfill
       }
     end
 
+    # Writes into a scratch directory and renames it into place, so a failed
+    # write never leaves a partial issue directory.
     def write(root, number, files)
       directory = File.join(root, 'issues', number.to_s)
-      FileUtils.mkdir_p(directory)
-      files.each { |name, data| File.write(File.join(directory, name), YAML.dump(data).sub(/\A---\n/, '')) }
+      scratch = "#{directory}.partial-#{Process.pid}"
+      FileUtils.mkdir_p(scratch)
+      files.each { |name, data| File.write(File.join(scratch, name), YAML.dump(data).sub(/\A---\n/, '')) }
+      FileUtils.rm_rf(directory)
+      File.rename(scratch, directory)
       directory
+    ensure
+      FileUtils.rm_rf(scratch) if scratch
     end
   end
 end
