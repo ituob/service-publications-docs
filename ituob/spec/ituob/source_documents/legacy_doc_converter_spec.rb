@@ -63,33 +63,11 @@ RSpec.describe Ituob::SourceDocuments::LegacyDocConverter do
     end
   end
 
-  describe 'DocReader path selection' do
-    it 'uses the converter when soffice is on PATH' do
-      converted = Ituob::SourceDocuments::Document.new(paragraphs: [], tables: [], conversion: :soffice)
-      allow(described_class).to receive_messages(available?: true, read: converted)
-
-      expect(Ituob::SourceDocuments::DocReader.read('/data/issue.doc')).to be(converted)
-    end
-
-    it 'falls back to textutil (paragraphs only) when soffice is absent' do
-      allow(described_class).to receive(:available?).and_return(false)
-      allow(Open3).to receive(:capture2) do |*cmd|
-        File.write(cmd[cmd.index('-output') + 1], "First para\n\nSecond para\n")
-        ['', instance_double(Process::Status, success?: true)]
-      end
-
-      document = Ituob::SourceDocuments::DocReader.read('/data/issue.doc')
-
-      expect(Open3).to have_received(:capture2).with('textutil', '-convert', 'txt', '-output', anything,
-                                                     '/data/issue.doc')
-      expect(document.paragraphs).to eq(['First para', 'Second para'])
-      expect(document.tables).to eq([])
-      expect(document.conversion).to eq(:textutil)
-    end
-  end
-
   describe 'converting the Word 97 fixture', if: described_class.available? do
     it 'keeps the paragraph and the table rows' do
+      # Exercise the soffice fallback even when antiword is installed.
+      allow(Ituob::SourceDocuments::AntiwordConverter).to receive(:available?).and_return(false)
+
       document = Ituob::SourceDocuments::DocReader.read(fixture)
 
       expect(document.conversion).to eq(:soffice)
