@@ -351,7 +351,7 @@ module Backfill
       attr_reader :report, :unknown_markers
 
       DETACHED_TABLE = 'structured table read apart from the text; its place among the amendments is unknown'
-      PROSE_KEPT = 'lines that are neither a table row nor a heading are kept verbatim'
+      PROSE_KEPT = "lines that are neither a table row nor the table's heading are kept verbatim"
 
       # sections: section name => lines, read in order (preamble, amendments).
       # tables: the reader's structured tables (soffice, .docx). Their order
@@ -414,15 +414,28 @@ module Backfill
 
       # Legacy::TableLayout skips lines that are neither a table row nor a
       # heading, so a note printed under a table is kept verbatim, after the
-      # block heading for context. The table rows are the ones the Gate checked.
+      # block headings for context. The table rows are the ones the Gate checked.
+      # Of consecutive headings TableLayout keeps only the last action heading
+      # (as the table's country and action), so every other heading line, such
+      # as an earlier SUP or a List No. line, is kept verbatim too.
       def supported(block, tables)
         register = tables.map { |table| table.register.to_s }.uniq.join(',')
         rows = tables.flat_map { |table| Gate.table_rows(block, table).map(&:line) }
-        prose = block.drop(1).reject { |line| line.strip.empty? || Blocks.heading?(line) || rows.include?(line.strip) }
-        return record(block, 'supported', register, nil) if prose.empty?
+        headings = block.select { |line| Blocks.heading?(line) }
+        lost = headings.dup.tap { |lines| lines.delete_at(table_heading(headings, tables) || lines.size) }
+        prose = block.reject { |line| line.strip.empty? || Blocks.heading?(line) || rows.include?(line.strip) }
+        return record(block, 'supported', register, nil) if lost.empty? && prose.empty?
 
-        @verbatim.concat(Prose.paragraphs([block.first, *prose]))
-        record(block, 'supported', register, PROSE_KEPT, verbatim_lines: prose.size)
+        @verbatim.concat(Prose.paragraphs([*headings, *prose]))
+        record(block, 'supported', register, PROSE_KEPT, verbatim_lines: lost.size + prose.size)
+      end
+
+      # The index of the heading line TableLayout read as the table's action heading.
+      def table_heading(headings, tables)
+        return unless tables.any?(&:action)
+
+        layout = Ituob::Legacy::TableLayout
+        headings.rindex { |line| line.strip.match?(layout::ACTION_SUFFIX) || line.strip.match?(layout::ACTION_PREFIX) }
       end
 
       def table_lines(table)

@@ -147,7 +147,7 @@ RSpec.describe TranscribeIssue do # rubocop:disable Metrics/BlockLength
     expect(messages.map { |message| message.dig('target', 'publication') })
       .to eq(%w[E118_IIN Q708_ISPC LEGACY_VERBATIM])
     verbatim = messages.last.dig('contents', 'en', 'content').map { |node| node.dig('content', 0, 'text') }
-    expect(verbatim).to eq(['Operational Bulletin No. 597',
+    expect(verbatim).to eq(['Operational Bulletin No. 597', 'List No. 12', 'Exampleland ADD',
                             'P 7 Exampleland ADD', '| Code | Service | Remarks |', '| 12 | Telex | none |',
                             'P 9 Otherland CHG', '| Country or area | Company name and address | IIN |',
                             '| Otherland | Other Telecom | 89 98 01 |'])
@@ -233,6 +233,38 @@ RSpec.describe TranscribeIssue do # rubocop:disable Metrics/BlockLength
       .to eq(['P 3-4 Exampleland LIR', 'Note: this IIN replaces 89 99 00 from 1.III.1995, contact Mr Smith.'])
     blocks = load('transcription-report.yaml').fetch('blocks')
     expect(blocks.map { |block| block.values_at('status', 'lines', 'verbatim_lines') }).to eq([['supported', 4, 1]])
+  end
+
+  def amendment_publications_and_verbatim
+    messages = load('amendments.yaml').fetch('messages')
+    [messages.map { |message| message.dig('target', 'publication') },
+     messages.last.dig('contents', 'en', 'content').map { |node| node.dig('content', 0, 'text') }]
+  end
+
+  [['an earlier action heading', 'P 3-4 Exampleland SUP', 'P 5 Exampleland LIR'],
+   ['an earlier heading for another country', 'P 3-4 Exampleland LIR', 'P 5 Otherland LIR']]
+    .each do |name, earlier, heading|
+    it "keeps #{name} with no table of its own verbatim instead of dropping it" do
+      rows = [earlier, heading, '| Country or area | Company name and address | IIN |',
+              '| Exampleland | Example Telecom | 89 99 01 |']
+      transcribe(597, reader: reader_for(['AMENDMENTS', *rows].join("\n")))
+
+      expect(amendment_publications_and_verbatim).to eq([%w[E118_IIN LEGACY_VERBATIM], [earlier, heading]])
+      block = load('transcription-report.yaml').fetch('blocks').first
+      expect(block.values_at('status', 'heading', 'verbatim_lines')).to eq(['supported', earlier, 1])
+      expect(block['reason']).to eq("lines that are neither a table row nor the table's heading are kept verbatim")
+    end
+  end
+
+  it 'keeps a List No. heading over an ISPC table verbatim' do
+    rows = ['List No. 12', 'Exampleland ADD', '| ISPC | Signalling point name | Operator |',
+            '| 2-100-1 | Town Centre | Example Operator |']
+    transcribe(597, reader: reader_for(['AMENDMENTS', *rows].join("\n")))
+
+    expect(amendment_publications_and_verbatim)
+      .to eq([%w[Q708_ISPC LEGACY_VERBATIM], ['List No. 12', 'Exampleland ADD']])
+    block = load('transcription-report.yaml').fetch('blocks').first
+    expect(block.values_at('status', 'verbatim_lines')).to eq(['supported', 1])
   end
 
   def verbatim_texts
