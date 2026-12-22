@@ -8,6 +8,12 @@ require 'ripper'
 
 module MetanormaProviderSetup
   PLUGIN_VERSION = '0.7.80'
+  # prosereflect 0.3.1+ depends on lutaml ~> 0.12, which ships the
+  # lutaml-lml-lsp executable that the image's lutaml-lml 0.3.6 also owns, so a
+  # non-interactive `gem install` aborts on the clash. 0.3.0 is the last release
+  # on lutaml-model ~> 0.8, which the image (and ituob) already use; it also
+  # keeps lutaml 0.12's bundled Lutaml::Model out of the rendering bundle.
+  PROSEREFLECT_VERSION = '0.3.0'
 
   def self.prepare_gemfile(path, provider_path)
     source = File.read(path)
@@ -40,17 +46,20 @@ module MetanormaProviderSetup
     abort "Provider setup failed: #{command.join(' ')}"
   end
 
+  # Only the missing pure Ruby dependencies are added. --conservative keeps
+  # installed dependencies, including the image's compiled native gems.
+  def self.install_commands
+    [['json-schema', '~> 3.0'], ['colorize', '~> 0.8'],
+     ['prosereflect', PROSEREFLECT_VERSION],
+     ['metanorma-plugin-lutaml', PLUGIN_VERSION]].map do |name, version|
+      ['gem', 'install', '--no-document', '--conservative', name, '--version', version]
+    end
+  end
+
   def self.prepare
     gemfile = File.expand_path(ENV.fetch('METANORMA_GEMFILE', '/setup/Gemfile'))
     provider_path = File.expand_path('../ituob', __dir__)
-    # Only the missing pure Ruby dependencies are added. --conservative keeps
-    # installed dependencies, including the image's compiled native gems.
-    [['json-schema', '~> 3.0'], ['colorize', '~> 0.8'],
-     ['prosereflect', nil], ['metanorma-plugin-lutaml', PLUGIN_VERSION]].each do |name, version|
-      command = ['gem', 'install', '--no-document', '--conservative', name]
-      command += ['--version', version] if version
-      run!(*command)
-    end
+    install_commands.each { |command| run!(*command) }
     prepare_gemfile(gemfile, provider_path)
     environment = { 'BUNDLE_GEMFILE' => gemfile, 'RUBYOPT' => nil }
     run!('bundle', 'install', '--local', environment: environment)
