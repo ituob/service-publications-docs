@@ -266,8 +266,13 @@ module Backfill
 
       attr_reader :report, :unknown_markers
 
+      DETACHED_TABLE = 'structured table read apart from the text; its place among the amendments is unknown'
+      PROSE_KEPT = 'lines that are neither a table row nor a heading are kept verbatim'
+
       # sections: section name => lines, read in order (preamble, amendments).
-      def initialize(sections, number)
+      # tables: the reader's structured tables (soffice, .docx). Their order
+      # against the paragraphs is lost, so each is kept verbatim on its own.
+      def initialize(sections, number, tables: [])
         @number = number
         @structured = Hash.new { |hash, key| hash[key] = [] }
         @verbatim = []
@@ -278,6 +283,8 @@ module Backfill
           @unknown_markers.concat(Markers.headings(lines, number).values)
           Blocks.split(lines, number).each { |block| read(block) }
         end
+        @section = 'tables'
+        tables.each { |table| keep(table_lines(table), 'verbatim', nil, DETACHED_TABLE) }
       end
 
       def messages
@@ -294,7 +301,7 @@ module Backfill
 
         contents = tables.map { |table| structured_content(table) }
         tables.zip(contents).each { |table, content| @structured[PUBLICATIONS.fetch(table.register)].concat(content) }
-        record(block, 'supported', tables.map { |table| table.register.to_s }.uniq.join(','), nil)
+        supported(block, tables.map { |table| table.register.to_s }.uniq.join(','))
       rescue ArgumentError => e
         keep(block, e.message.match?(UNSUPPORTED_TABLE) ? 'verbatim' : 'failed', nil, e.message)
       rescue StandardError => e
@@ -314,14 +321,38 @@ module Backfill
         adapter.content
       end
 
+      # Legacy::TableLayout skips lines that are neither a table row nor a
+      # heading, so a note printed under a table is kept verbatim, after the
+      # block heading for context.
+      def supported(block, register)
+        prose = block.drop(1).reject { |line| table_line?(line) }
+        return record(block, 'supported', register, nil) if prose.empty?
+
+        @verbatim.concat(Prose.paragraphs([block.first, *prose]))
+        record(block, 'supported', register, PROSE_KEPT, verbatim_lines: prose.size)
+      end
+
+      def table_line?(line)
+        text = line.strip
+        return true if text.empty? || text.start_with?('|') || Blocks.heading?(text)
+
+        cells = text.split(text.include?("\t") ? "\t" : / {2,}/).map(&:strip)
+        identifiers = Ituob::Legacy::TableLayout::IDENTIFIERS.values
+        cells.size > 1 && cells.any? { |cell| identifiers.any? { |identifier| identifier.match?(cell) } }
+      end
+
+      def table_lines(table)
+        table.rows.map { |row| "| #{row.cells.map { |cell| cell.to_s.split.join(' ') }.join(' | ')} |" }
+      end
+
       def keep(block, status, register, reason)
         @verbatim.concat(Prose.paragraphs(block))
         record(block, status, register, reason)
       end
 
-      def record(block, status, register, reason)
+      def record(block, status, register, reason, verbatim_lines: nil)
         @report << { 'status' => status, 'register' => register, 'section' => @section, 'heading' => block.first.strip,
-                     'lines' => block.size, 'reason' => reason }.compact
+                     'lines' => block.size, 'verbatim_lines' => verbatim_lines, 'reason' => reason }.compact
       end
 
       def message(publication, content)
@@ -336,7 +367,8 @@ module Backfill
     def transcribe(document, source:, conversion: document.conversion)
       lines = document.paragraphs.flat_map { |paragraph| paragraph.to_s.lines(chomp: true) }
       sections = Sections.split(lines)
-      amendments = Amendments.new(sections.slice(:preamble, :amendments), source.number)
+      amendments = Amendments.new(sections.slice(:preamble, :amendments), source.number,
+                                  tables: Array(document.tables))
       {
         'meta.yaml' => meta(source),
         'amendments.yaml' => { 'messages' => amendments.messages },

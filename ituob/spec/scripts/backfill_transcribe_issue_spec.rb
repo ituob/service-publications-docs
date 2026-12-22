@@ -199,6 +199,42 @@ RSpec.describe TranscribeIssue do # rubocop:disable Metrics/BlockLength
       .to eq([['P 9 Exampleland ADD', 4]])
   end
 
+  it 'keeps structured tables from a soffice or .docx read verbatim instead of dropping them' do
+    table = Ituob::SourceDocuments::Table.new(rows: [%w[Code Service Remarks], %w[12 Telex none]].map do |cells|
+      Ituob::SourceDocuments::Row.new(cells: cells)
+    end)
+    document = Ituob::SourceDocuments::Document.new(
+      paragraphs: ['AMENDMENTS TO SERVICE PUBLICATIONS', 'P 7 Exampleland ADD'], tables: [table], conversion: :soffice
+    )
+    reader = Class.new { define_singleton_method(:read) { |_path| document } }
+    transcribe(597, reader: reader)
+
+    verbatim = load('amendments.yaml').fetch('messages').last
+    expect(verbatim.dig('contents', 'en', 'content').map { |node| node.dig('content', 0, 'text') })
+      .to eq(['P 7 Exampleland ADD', '| Code | Service | Remarks |', '| 12 | Telex | none |'])
+    blocks = load('transcription-report.yaml').fetch('blocks')
+    expect(blocks.map { |block| block.values_at('section', 'status', 'lines') })
+      .to eq([['amendments', 'verbatim', 1], ['tables', 'verbatim', 2]])
+  end
+
+  it 'keeps prose lines inside a supported block verbatim' do
+    body = <<~TEXT
+      AMENDMENTS TO SERVICE PUBLICATIONS
+      P 3-4 Exampleland LIR
+      | Country or area | Company name and address | IIN |
+      | Exampleland | Example Telecom | 89 99 01 |
+      Note: this IIN replaces 89 99 00 from 1.III.1995, contact Mr Smith.
+    TEXT
+    transcribe(597, reader: reader_for(body))
+
+    messages = load('amendments.yaml').fetch('messages')
+    expect(messages.map { |message| message.dig('target', 'publication') }).to eq(%w[E118_IIN LEGACY_VERBATIM])
+    expect(messages.last.dig('contents', 'en', 'content').map { |node| node.dig('content', 0, 'text') })
+      .to eq(['P 3-4 Exampleland LIR', 'Note: this IIN replaces 89 99 00 from 1.III.1995, contact Mr Smith.'])
+    blocks = load('transcription-report.yaml').fetch('blocks')
+    expect(blocks.map { |block| block.values_at('status', 'lines', 'verbatim_lines') }).to eq([['supported', 4, 1]])
+  end
+
   it 'builds the same patches as the legacy adapter through build_ob_issues' do
     transcribe(597, reader: reader_for(text))
     run_build
