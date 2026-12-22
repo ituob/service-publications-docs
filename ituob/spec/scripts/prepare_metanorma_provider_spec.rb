@@ -53,6 +53,12 @@ RSpec.describe MetanormaProviderSetup do
     expect(File.read(@gemfile)).to eq(source)
   end
 
+  it 'installs the prosereflect release that does not pull lutaml 0.12 into the image' do
+    install = described_class.install_commands.find { |command| command.include?('prosereflect') }
+
+    expect(install).to eq(%w[gem install --no-document --conservative prosereflect --version 0.3.0])
+  end
+
   it 'fails without changing duplicate plugin declarations' do
     source = "gem 'metanorma-plugin-lutaml'\ngem 'metanorma-plugin-lutaml', '= 0.7.69'\n"
     File.write(@gemfile, source)

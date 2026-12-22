@@ -10,6 +10,24 @@ gem "ituob", path: "../../ituob"
 # (PR #350, feat/lml-loader).
 gem "metanorma-plugin-lutaml", "~> 0.7.69"
 
-gem "metanorma-standoc"
+# metanorma-standoc 3.6.0 (a shim over metanorma 3.x) no longer re-parses the
+# lutaml_data block output as AsciiDoc: the E.212 table comes out as one
+# literal paragraph and the proof renders 0 rows. 3.5.53 is the last release
+# before the shim; unpin once 3.6 renders the block as AsciiDoc again.
+gem "metanorma-standoc", "3.5.53"
+
+# Toolchain pins for Ruby 3.4; drop each once its upstream fix lands.
+# rhoella 0.3.71 raises Ractor::Error on Ruby 3.4; unpin once fixed upstream.
+# 0.3.70 and 0.3.71 both fail in Ractor.make_shareable on Ruby 3.4.8;
+# 0.3.72 is the first release that loads again, so this is a floor, not a cap.
+gem "rhoella", ">= 0.3.72"
+# metanorma 3.0.8 caps leptris at ~> 1.9.440 (1.9.470.1 resolves), but moxml
+# 0.6.56+ refuses leptris bindings below 1.10.1.0 at load time. 0.6.55 is the
+# last moxml whose floor (1.9.470.1) the capped leptris meets.
+gem "moxml", "0.6.55"
+# mml 2.4.16 calls Lutaml::Model::GlobalContext.publish_snapshot!, which only
+# lutaml 0.12.36's bundled model has; the lutaml-model 0.8.219 gem that ituob
+# and the plugin load wins the require and lacks it (NoMethodError).
+gem "mml", "2.4.15"
 gem "nokogiri"
 gem "bigdecimal", "~> 4.0"
