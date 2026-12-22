@@ -105,9 +105,19 @@ module Backfill
       end.parse!(argv)
       refs = options[:refs] || abort('Usage: ruby scripts/backfill/coverage.rb --refs-root DIR ' \
                                      '(or set SERVICE_PUBLICATIONS_REFS_ROOT)')
-      report = build(YAML.safe_load_file(options[:inventory]).fetch('inventory'), refs)
+      inventory = YAML.safe_load_file(options[:inventory]).fetch('inventory')
+      require_antiword!(inventory)
+      report = build(inventory, refs)
       FileUtils.mkdir_p(File.dirname(options[:out]))
       File.write(options[:out], render(report, refs_commit: refs_commit(options[:inventory])))
+    end
+
+    # Without antiword every .doc original would become an error row; stop before writing.
+    def require_antiword!(inventory)
+      needs_doc = inventory.any? { |entry| entry['class'] == 'b' && english_original(entry)&.match?(/\.doc\z/i) }
+      return unless needs_doc && !Ituob::SourceDocuments::AntiwordConverter.available?
+
+      abort 'antiword is not on PATH; class b .doc originals cannot be read. Install antiword and rerun.'
     end
 
     def refs_commit(inventory)

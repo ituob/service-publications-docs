@@ -103,6 +103,18 @@ RSpec.describe Backfill::Coverage do
     end
   end
 
+  it 'aborts before writing when class b .doc originals need antiword and antiword is missing' do
+    inventory_path = File.join(@refs, 'inventory.yaml')
+    output = File.join(@refs, 'register-coverage.yaml')
+    File.write(inventory_path, { 'inventory' => inventory }.to_yaml)
+    allow(Ituob::SourceDocuments::AntiwordConverter).to receive(:available?).and_return(false)
+
+    expect do
+      described_class.main(['--refs-root', @refs, '--inventory', inventory_path, '--out', output])
+    end.to raise_error(SystemExit).and output(/antiword is not on PATH/).to_stderr
+    expect(File).not_to exist(output)
+  end
+
   describe 'committed class b reports' do
     let(:backfill) { File.expand_path('../../../docs/backfill', __dir__) }
     let(:class_b) do

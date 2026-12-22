@@ -335,6 +335,19 @@ RSpec.describe BackfillFeasibility do
                                                                     'no_text_source' => 1)
   end
 
+  it 'stops a class b run before writing when a .doc original needs antiword and antiword is missing' do
+    refs = class_b_refs
+    File.write(File.join(refs, 'OB-issues/T-SP-OB.601-1995/T-SP-OB.601-1995-MSW-E.doc'), 'legacy')
+    output = File.join(@directory, 'report.yaml')
+    stub_const('ENV', ENV.to_h.merge('SERVICE_PUBLICATIONS_REFS_ROOT' => refs))
+    allow(Ituob::SourceDocuments::AntiwordConverter).to receive(:available?).and_return(false)
+
+    expect do
+      described_class.run(['--class-b', '--inventory', class_b_inventory, '--out', output])
+    end.to raise_error(ArgumentError, /antiword is not on PATH/)
+    expect(File).not_to exist(output)
+  end
+
   it 'needs SERVICE_PUBLICATIONS_REFS_ROOT for a class b run' do
     stub_const('ENV', ENV.to_h.except('SERVICE_PUBLICATIONS_REFS_ROOT'))
     expect { described_class.options(['--class-b']) }.to raise_error(ArgumentError, /SERVICE_PUBLICATIONS_REFS_ROOT/)
