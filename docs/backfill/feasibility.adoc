@@ -62,6 +62,20 @@ This heuristic can include acronyms and miss embedded markers; counts alone
 are not a transcription-quality verdict. Decade totals include successful
 files only, with failed-file counts alongside them.
 
+[[register-coverage]]
+== Register coverage
+
+`scripts/backfill/coverage.rb` writes `docs/backfill/register-coverage.yaml`: for each class b
+issue, the amendment tables in its English original and whether `Legacy::AmendmentAdapter`
+supports each one, with totals per register. Issues without an English `.doc`/`.docx` get
+status `no_text_source`; a conversion or parse failure is kept as an `error` row with its
+message, never dropped.
+
+[source,sh]
+----
+bundle exec ruby scripts/backfill/coverage.rb --refs-root /path/to/service-publications-refs
+----
+
 == Human assessment template
 
 After the live run, record sample numbers, source provenance and conversion
@@ -72,19 +86,35 @@ is needed. An unsampled decade is unassessed, not a pass.
 
 === 1970s
 
-Not yet assessed. Samples, legends, markers, layouts, limitations and verdict: TBD.
+No held sources (№ 1–566).
 
 === 1980s
 
-Not yet assessed. Samples, legends, markers, layouts, limitations and verdict: TBD.
+No held sources (№ 1–566).
 
 === 1990s
 
-Not yet assessed. Samples, legends, markers, layouts, limitations and verdict: TBD.
+Held sources, from `inventory.yaml` (refs commit recorded in its header):
+139 class b issues, № 567–706, each with an English `.doc` original (all WinWord `.doc`,
+no `.docx`).
+Conversion measurements (paragraph, table and marker counts, unknown markers) have not
+been taken: `DocReader` needs antiword, which was not installed on the machine that
+produced this change. Run `scripts/backfill_feasibility.rb` over the English originals on
+a machine with antiword, then record legends, layouts and the verdict here.
+Until that run exists this decade is unassessed, not a pass.
+`Legacy::TableLayout` registers the 1990s profile for № 567–706, so
+`scripts/backfill/coverage.rb` can already report the register targets once the originals
+are converted (see <<register-coverage>>).
 
 === 2000s (comparison)
 
-Not yet assessed. Samples, legends, markers, layouts, limitations and verdict: TBD.
+Held sources, from `inventory.yaml`: 239 class b issues, № 707–946.
+166 have an English `.doc` original. The other 73 hold PDFs only and are recorded by
+`coverage.rb` as `no_text_source`; the harness reads only `.doc` and `.docx`, so PDF-only
+issues need a separate route.
+№ 777 is in range but has no files in the refs checkout, so it is not class b.
+As for the 1990s, conversion measurements have not been taken (no antiword on the
+machine that produced this change); the decade is unassessed, not a pass.
 
 === 2010s (comparison)
 
