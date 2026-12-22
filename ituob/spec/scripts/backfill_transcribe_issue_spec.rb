@@ -147,7 +147,7 @@ RSpec.describe TranscribeIssue do # rubocop:disable Metrics/BlockLength
     expect(messages.map { |message| message.dig('target', 'publication') })
       .to eq(%w[E118_IIN Q708_ISPC LEGACY_VERBATIM])
     verbatim = messages.last.dig('contents', 'en', 'content').map { |node| node.dig('content', 0, 'text') }
-    expect(verbatim).to eq(['Operational Bulletin No. 597', 'List No. 12', 'Exampleland ADD',
+    expect(verbatim).to eq(['Operational Bulletin No. 597', 'P 3-4 Exampleland LIR', 'List No. 12', 'Exampleland ADD',
                             'P 7 Exampleland ADD', '| Code | Service | Remarks |', '| 12 | Telex | none |',
                             'P 9 Otherland CHG', '| Country or area | Company name and address | IIN |',
                             '| Otherland | Other Telecom | 89 98 01 |'])
@@ -232,7 +232,7 @@ RSpec.describe TranscribeIssue do # rubocop:disable Metrics/BlockLength
     expect(messages.last.dig('contents', 'en', 'content').map { |node| node.dig('content', 0, 'text') })
       .to eq(['P 3-4 Exampleland LIR', 'Note: this IIN replaces 89 99 00 from 1.III.1995, contact Mr Smith.'])
     blocks = load('transcription-report.yaml').fetch('blocks')
-    expect(blocks.map { |block| block.values_at('status', 'lines', 'verbatim_lines') }).to eq([['supported', 4, 1]])
+    expect(blocks.map { |block| block.values_at('status', 'lines', 'verbatim_lines') }).to eq([['supported', 4, 2]])
   end
 
   def amendment_publications_and_verbatim
@@ -251,8 +251,44 @@ RSpec.describe TranscribeIssue do # rubocop:disable Metrics/BlockLength
 
       expect(amendment_publications_and_verbatim).to eq([%w[E118_IIN LEGACY_VERBATIM], [earlier, heading]])
       block = load('transcription-report.yaml').fetch('blocks').first
-      expect(block.values_at('status', 'heading', 'verbatim_lines')).to eq(['supported', earlier, 1])
-      expect(block['reason']).to eq("lines that are neither a table row nor the table's heading are kept verbatim")
+      expect(block.values_at('status', 'heading', 'verbatim_lines')).to eq(['supported', earlier, 2])
+      expect(block['reason']).to eq(prose_kept)
+    end
+  end
+
+  let(:prose_kept) { 'lines the structured table does not carry (a position, other headings, notes) are kept verbatim' }
+
+  it 'keeps the position of a fully supported table in amendments.yaml' do
+    rows = ['P 3-4 Exampleland LIR', '| Country or area | Company name and address | IIN |',
+            '| Exampleland | Example Telecom | 89 99 01 |']
+    transcribe(597, reader: reader_for(['AMENDMENTS', *rows].join("\n")))
+
+    expect(amendment_publications_and_verbatim).to eq([%w[E118_IIN LEGACY_VERBATIM], ['P 3-4 Exampleland LIR']])
+    block = load('transcription-report.yaml').fetch('blocks').first
+    expect(block.values_at('status', 'verbatim_lines', 'reason')).to eq(['supported', 1, prose_kept])
+  end
+
+  it 'reads a table under a heading without a position with nothing kept verbatim' do
+    rows = ['Exampleland LIR', '| Country or area | Company name and address | IIN |',
+            '| Exampleland | Example Telecom | 89 99 01 |']
+    transcribe(597, reader: reader_for(['AMENDMENTS', *rows].join("\n")))
+
+    expect(load('amendments.yaml').fetch('messages').map { |message| message.dig('target', 'publication') })
+      .to eq(%w[E118_IIN])
+    block = load('transcription-report.yaml').fetch('blocks').first
+    expect(block.values_at('status', 'verbatim_lines', 'reason')).to eq(['supported', nil, nil])
+  end
+
+  ['* Exampleland  Footnoted Telecom  89 99 02', 'SEE:  Old Telecom  89 99 00', "#Exampleland\tHash Telecom\t89 99 03"]
+    .each do |skipped|
+    it "keeps a whitespace row Legacy::TableLayout skips (#{skipped.split.first}) verbatim" do
+      rows = ['Exampleland LIR', 'Country or area  Company name and address  IIN',
+              'Exampleland  Example Telecom  89 99 01', skipped]
+      transcribe(597, reader: reader_for(['AMENDMENTS', *rows].join("\n")))
+
+      expect(amendment_publications_and_verbatim).to eq([%w[E118_IIN LEGACY_VERBATIM], ['Exampleland LIR', skipped]])
+      block = load('transcription-report.yaml').fetch('blocks').first
+      expect(block.values_at('status', 'verbatim_lines', 'reason')).to eq(['supported', 1, prose_kept])
     end
   end
 
@@ -322,10 +358,9 @@ RSpec.describe TranscribeIssue do # rubocop:disable Metrics/BlockLength
             'Exampleland  Example Telecom  89 99 01']
     transcribe(597, reader: reader_for(['AMENDMENTS TO SERVICE PUBLICATIONS', *rows].join("\n")))
 
-    messages = load('amendments.yaml').fetch('messages')
-    expect(messages.map { |message| message.dig('target', 'publication') }).to eq(%w[E118_IIN])
+    expect(amendment_publications_and_verbatim).to eq([%w[E118_IIN LEGACY_VERBATIM], ['P 3-4 Exampleland LIR']])
     block = load('transcription-report.yaml').fetch('blocks').first
-    expect(block.values_at('status', 'register', 'reason')).to eq(['supported', 'e118', nil])
+    expect(block.values_at('status', 'register', 'verbatim_lines')).to eq(['supported', 'e118', 1])
   end
 
   it 'keeps a block verbatim when a parsed entry fails the adapter key format' do

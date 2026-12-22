@@ -284,8 +284,8 @@ module Backfill
       # whitespace columns). TableLayout mapped that header through the era
       # aliases, which compare case-insensitively with whitespace squeezed,
       # into table.header.
-      def rows_problem(block, table)
-        rows = table_rows(block, table)
+      def rows_problem(block, table, number)
+        rows = table_rows(block, table, number)
         return if rows.empty?
 
         format = KEYS.fetch(table.register).fetch(:format)
@@ -301,10 +301,12 @@ module Backfill
       # The lines Legacy::TableLayout can read as table rows: pipe rows, and
       # tab- or two-space-separated lines that hold an identifier (it appends
       # those as rows) or are as wide as the table header (a header or row of
-      # another table, which it skips). Headings are not rows.
-      def table_rows(block, table)
+      # another table, which it skips). Headings are not rows, nor are the
+      # legend and comment lines it skips (a '*' footnote row, 'SEE:' label or
+      # '#' line), so those stay prose and are kept verbatim.
+      def table_rows(block, table, number)
         block.map(&:strip).filter_map do |line|
-          next if line.empty? || Blocks.heading?(line)
+          next if Blocks.heading?(line) || Ituob::Legacy::TableLayout.ignored_line?(line, issue_number: number)
           next Row.new(line, :pipe, cells(line)) if line.start_with?('|')
 
           columns = line.split(line.include?("\t") ? "\t" : / {2,}/).map(&:strip)
@@ -351,7 +353,7 @@ module Backfill
       attr_reader :report, :unknown_markers
 
       DETACHED_TABLE = 'structured table read apart from the text; its place among the amendments is unknown'
-      PROSE_KEPT = "lines that are neither a table row nor the table's heading are kept verbatim"
+      PROSE_KEPT = 'lines the structured table does not carry (a position, other headings, notes) are kept verbatim'
 
       # sections: section name => lines, read in order (preamble, amendments).
       # tables: the reader's structured tables (soffice, .docx). Their order
@@ -383,7 +385,7 @@ module Backfill
         tables = layout(block)
         return keep(block, 'verbatim', nil, 'no table an adapter supports') if tables.empty?
 
-        problem = tables.lazy.filter_map { |table| Gate.rows_problem(block, table) }.first
+        problem = tables.lazy.filter_map { |table| Gate.rows_problem(block, table, @number) }.first
         return keep(block, 'verbatim', nil, problem) if problem
 
         parsed = tables.zip(tables.map { |table| structured_content(table) })
@@ -417,10 +419,11 @@ module Backfill
       # block headings for context. The table rows are the ones the Gate checked.
       # Of consecutive headings TableLayout keeps only the last action heading
       # (as the table's country and action), so every other heading line, such
-      # as an earlier SUP or a List No. line, is kept verbatim too.
+      # as an earlier SUP or a List No. line, is kept verbatim too, and so is
+      # the table's own heading when it holds a position.
       def supported(block, tables)
         register = tables.map { |table| table.register.to_s }.uniq.join(',')
-        rows = tables.flat_map { |table| Gate.table_rows(block, table).map(&:line) }
+        rows = tables.flat_map { |table| Gate.table_rows(block, table, @number).map(&:line) }
         headings = block.select { |line| Blocks.heading?(line) }
         lost = headings.dup.tap { |lines| lines.delete_at(table_heading(headings, tables) || lines.size) }
         prose = block.reject { |line| line.strip.empty? || Blocks.heading?(line) || rows.include?(line.strip) }
@@ -430,12 +433,16 @@ module Backfill
         record(block, 'supported', register, PROSE_KEPT, verbatim_lines: lost.size + prose.size)
       end
 
-      # The index of the heading line TableLayout read as the table's action heading.
+      # The index of the heading line TableLayout read as the table's action
+      # heading, when the structured content carries all of it. The content
+      # holds only the country and action, so a heading with a position
+      # ('P 3-4', 'List No. 12') is not carried and is kept verbatim.
       def table_heading(headings, tables)
         return unless tables.any?(&:action)
 
         layout = Ituob::Legacy::TableLayout
-        headings.rindex { |line| line.strip.match?(layout::ACTION_SUFFIX) || line.strip.match?(layout::ACTION_PREFIX) }
+        index = headings.rindex { |line| line.strip.match?(layout::ACTION_SUFFIX) || line.strip.match?(layout::ACTION_PREFIX) }
+        index unless index && headings[index].match?(layout::POSITION)
       end
 
       def table_lines(table)
