@@ -283,7 +283,10 @@ module Backfill
       # adapter's, and every row as wide as it and in its syntax (pipe or
       # whitespace columns). TableLayout mapped that header through the era
       # aliases, which compare case-insensitively with whitespace squeezed,
-      # into table.header.
+      # into table.header. TableLayout appends a whitespace data row only when
+      # a cell holds one of its identifiers, so a row whose key is in the
+      # gate's format but not the reader's ('899902', '12 34') would be in
+      # neither the table nor the verbatim prose: it fails the gate.
       def rows_problem(block, table, number)
         rows = table_rows(block, table, number)
         return if rows.empty?
@@ -295,7 +298,10 @@ module Backfill
 
         bad = headers[1] || rows.find { |row| row.cells.size != header.cells.size || row.syntax != header.syntax }
         bad ||= header unless header.equal?(rows.first) && adapter_columns?(table, header.cells)
-        "table rows do not match one #{table.register} header: #{bad.line}" if bad
+        return "table rows do not match one #{table.register} header: #{bad.line}" if bad
+
+        unread = rows.find { |row| !row.equal?(header) && row.syntax == :whitespace && !identifier?(row.cells) }
+        "table row the table reader does not read: #{unread.line}" if unread
       end
 
       # The lines Legacy::TableLayout can read as table rows: pipe rows, and

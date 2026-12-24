@@ -292,6 +292,20 @@ RSpec.describe TranscribeIssue do # rubocop:disable Metrics/BlockLength
     end
   end
 
+  [['  ', '899902'], ["\t", '899902'], ['  ', '12 34']].each do |separator, iin|
+    it "keeps a block wholly verbatim when a row's IIN #{iin} (#{separator.inspect} columns) is not one the " \
+       'table reader reads' do
+      unread = ['Otherland', 'Other Telecom', iin].join(separator)
+      rows = ['Exampleland LIR', ['Country or area', 'Company name and address', 'IIN'].join(separator),
+              ['Exampleland', 'Example Telecom', '89 99 01'].join(separator), unread]
+      transcribe(597, reader: reader_for(['AMENDMENTS', *rows].join("\n")))
+
+      expect(verbatim_texts).to eq(rows)
+      block = load('transcription-report.yaml').fetch('blocks').first
+      expect(block.values_at('status', 'reason')).to eq(['verbatim', "table row the table reader does not read: #{unread}"])
+    end
+  end
+
   it 'keeps a List No. heading over an ISPC table verbatim' do
     rows = ['List No. 12', 'Exampleland ADD', '| ISPC | Signalling point name | Operator |',
             '| 2-100-1 | Town Centre | Example Operator |']
