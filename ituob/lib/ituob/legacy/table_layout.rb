@@ -49,14 +49,29 @@ module Ituob
       end
 
       def self.read(document, issue_number:)
+        new(profile(issue_number)).read(document)
+      end
+
+      # Whether #read skips this line (blank, a '#' comment or a legend line
+      # such as '*' footnotes or 'IIN:' labels) instead of reading it.
+      def self.ignored_line?(line, issue_number:)
+        new(profile(issue_number)).ignored_line?(line.strip)
+      end
+
+      def self.profile(issue_number)
         profile = @profiles.find { |candidate| candidate.issues.cover?(issue_number) }
         raise ArgumentError, "No table layout for issue #{issue_number}" unless profile
 
-        new(profile).read(document)
+        profile
       end
+      private_class_method :profile
 
       def initialize(profile)
         @profile = profile
+      end
+
+      def ignored_line?(line)
+        line.empty? || line.start_with?('#') || line.match?(@profile.legend)
       end
 
       def read(document)
@@ -123,10 +138,6 @@ module Ituob
       def flush_columns
         @reassembler&.each_row { |cells| @table.append(cells) }
         @reassembler = nil
-      end
-
-      def ignored_line?(line)
-        line.empty? || line.start_with?('#') || line.match?(@profile.legend)
       end
 
       def row_line?(line, cells)
