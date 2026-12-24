@@ -441,7 +441,9 @@ module Backfill
         return unless tables.any?(&:action)
 
         layout = Ituob::Legacy::TableLayout
-        index = headings.rindex { |line| line.strip.match?(layout::ACTION_SUFFIX) || line.strip.match?(layout::ACTION_PREFIX) }
+        index = headings.rindex do |line|
+          line.strip.match?(layout::ACTION_SUFFIX) || line.strip.match?(layout::ACTION_PREFIX)
+        end
         index unless index && headings[index].match?(layout::POSITION)
       end
 
