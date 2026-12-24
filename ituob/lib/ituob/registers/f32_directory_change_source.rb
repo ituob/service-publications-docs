@@ -44,9 +44,17 @@ module Ituob
           raise "F32 publication #{publication_path} is missing; the unverified legacy data.yaml is not a " \
                 "fallback. Restore it or regenerate it with scripts/build_f32_seed_publication.rb"
         end
-        Models::F32SeedPublication.from_yaml(File.read(publication_path))
+        yaml = File.read(publication_path)
+        # Newer lutaml-model releases parse an empty document into an empty
+        # model instead of raising, so an empty file is rejected here.
+        unreadable_publication!('empty file') if yaml.strip.empty?
+        Models::F32SeedPublication.from_yaml(yaml)
       rescue Lutaml::Model::Error => e
-        raise "F32 publication #{publication_path} is unreadable (#{e.class}); regenerate it with " \
+        unreadable_publication!(e.class)
+      end
+
+      def unreadable_publication!(reason)
+        raise "F32 publication #{publication_path} is unreadable (#{reason}); regenerate it with " \
               "scripts/build_f32_seed_publication.rb"
       end
 
