@@ -127,6 +127,10 @@ Acceptance::
 
 Plan card key:: no key yet for backward editions and provenance.
 
+Related cards::
+* `213-07-register-scope-baseline-how-far-back-eac`
+* `213-04-phase-c-driver-one-refs-original-to-an-i`
+
 Dependencies:: Issues 1, 2 and 3 above.
 
 Supporting PRs:: #154 (register scope baseline), #173 (Phase C driver, which
@@ -150,6 +154,10 @@ Acceptance::
 
 Plan card key:: no key yet for website provenance.
 
+Related cards::
+* `213-04-phase-c-driver-one-refs-original-to-an-i`
+* `213-04-checksummed-rate-limited-downloader-and`
+
 Supporting PRs:: #173 (Phase C driver: `transcription-report.yaml` records the
 source file, its sha256 and the refs commit together for each transcribed
 issue), #158 (downloader manifest, which holds the sha256 per staged file).
@@ -170,6 +178,8 @@ Acceptance::
 * The result is linked from #149 and #100.
 
 Plan card key:: no key yet for the #100 parity scope check.
+
+Related card:: `213-07-register-scope-baseline-how-far-back-eac`
 
 Supporting PRs:: #154 (register scope baseline), for the backfill scope.
 
@@ -197,6 +207,7 @@ Plan card key:: no key yet for the deeper archive search.
 
 Related cards::
 * `213-02-inventory-generator-classify-every-1-134`
+* `213-02-inventory-from-the-refs-manifest-plus-re`
 * `213-03-publication-page-evidence-probe-for-unre`
 
 Archive access:: Needs a person with access to the archive.
