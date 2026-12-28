@@ -6,11 +6,12 @@ The close-out of #149 left Phase C, Phase D, № 1–566, № 966 and the era se
 decisions open. Each section below is one ready-to-file issue: copy the title
 and body into a new issue and link it from #149. Lanes cannot create issues.
 
-Plan card keys name the cards made from the #149 plan that the issue builds on.
-A key is the `213-NN` part of the card's branch name (`lane/213-NN-...`), with the
-merged PR in this repo. Keys are reused by more than one card, so the PR number
-is what identifies a card. Where the plan has no card yet, the line says so; fill
-in the key when the issue is filed.
+Plan card keys are the identifiers the #149 plan uses for the cards the issue
+covers (for example c5, 213-05). Where the plan has no card yet, the line says
+so; fill in the key when the issue is filed. Supporting PRs lists merged PRs in
+this repo that the issue builds on. They are not plan keys: the `213-NN` in a
+lane branch name is reused by several cards, so cite the PR number, not the key,
+to identify merged work.
 
 == 1. Phase C: transcribe the 1990s batch (№ 567–706)
 
@@ -32,13 +33,16 @@ Acceptance::
 * The 1990s range in `eras/1990s.rb` (567–706) is confirmed or corrected.
 * Output is reviewed by a person before it is merged into the corpus.
 
-Plan card keys:: 213-05 (legacy `.doc` converter seam, #152), 213-02 (antiword
-converter for WinWord 2.0, #169 to #172), 213-06 (per-era feasibility harness,
-#159; CP1252 and mojibake gate, #160), 213-07 (era table-layout reader and 1990s
-profile, #161), 213-09 (multi-column IIN reassembly, #163), 213-10 (rowspan
-un-flattening, #164), 213-11 (legend and marker mapping, #165), 213-04 (Phase C
-driver, #173), 213-03 (class b in the inventory and live feasibility run, #174).
-The Phase C transcription batch card itself has no key yet.
+Plan card keys:: c5 (`DocReader`), c6 (era assessment), 213-05 (converter),
+213-06 (feasibility harness), 213-09 (multi-column). The Phase C transcription
+card itself has no key yet.
+
+Supporting PRs:: #152 (legacy `.doc` converter seam), #169 (antiword for
+WinWord 2.0), #172 (antiword reader with CP1252 re-encoding), #159 (per-era
+feasibility harness), #160 (CP1252 and mojibake gate), #161 (era table-layout
+reader and 1990s profile), #163 (multi-column IIN reassembly), #164 (rowspan
+un-flattening), #165 (legend and marker mapping), #173 (Phase C driver), #174
+(class b in the inventory and live feasibility run).
 
 == 2. Phase C: transcribe the 2000s batch (№ 707–954)
 
@@ -57,9 +61,11 @@ Acceptance::
 * Patches pass `ChangeSchemaVerifier` and the mojibake gate.
 * A person reviews the output before it merges into the corpus.
 
-Plan card keys:: 213-08 (2000s era table-layout profile, #162), 213-06
-(feasibility harness, #159), 213-04 (Phase C driver, #173), 213-03 (class b in
-the inventory, #174). The Phase C transcription batch card itself has no key yet.
+Plan card keys:: c6 (era assessment), c7 (2000s profile). The Phase C
+transcription card itself has no key yet.
+
+Supporting PRs:: #162 (2000s era table-layout profile), #159 (feasibility
+harness), #173 (Phase C driver), #174 (class b in the inventory).
 
 == 3. Era seed decisions
 
@@ -81,8 +87,9 @@ Acceptance::
   closed or reduced to what is still open.
 * The patch generator is changed only if a decision requires it, in its own issue.
 
-Plan card keys:: 213-07 (register scope baseline, #154) is the card whose
-output this decision reads. The decision card itself has no key yet.
+Plan card keys:: register scope decision card (key to be assigned).
+
+Supporting PRs:: #154 (register scope baseline), whose output this decision reads.
 
 == 4. Phase D: backward editions and provenance
 
@@ -102,8 +109,10 @@ Acceptance::
   listed and explained.
 * Documented in docs/backfill, with a runbook.
 
-Plan card keys:: no Phase D card exists yet (keys to be assigned). Builds on
-213-07 (#154) and depends on issues 1, 2 and 3.
+Plan card keys:: Phase D cards (keys to be assigned). Depends on issues 1, 2 and 3.
+
+Supporting PRs:: #154 (register scope baseline), #173 (Phase C driver, which
+writes the per-issue transcription report).
 
 == 5. Website provenance in ituob.github.io
 
@@ -121,9 +130,11 @@ Acceptance::
   consumed in ituob.github.io; any change to the data format is agreed here first.
 * Filed in ituob/ituob.github.io, linked from #149.
 
-Plan card keys:: no Phase D provenance card exists yet (key to be assigned).
-The sha256 and refs commit it needs come from 213-04 (#158, downloader
-manifest) and 213-03 (#174).
+Plan card keys:: Phase D provenance card (key to be assigned).
+
+Supporting PRs:: #173 (Phase C driver: `transcription-report.yaml` records the
+source file, its sha256 and the refs commit together for each transcribed
+issue), #158 (downloader manifest, which holds the sha256 per staged file).
 
 == 6. #100 parity scope check
 
@@ -140,8 +151,9 @@ Acceptance::
 * Every gap is recorded as an issue, or as an accepted exclusion with a reason.
 * The result is linked from #149 and #100.
 
-Plan card keys:: none yet (key to be assigned). Reads 213-07 (#154) for the
-backfill scope.
+Plan card keys:: none yet (key to be assigned).
+
+Supporting PRs:: #154 (register scope baseline), for the backfill scope.
 
 == 7. № 1–566: deeper archive
 
@@ -163,10 +175,11 @@ Acceptance::
   inventory.yaml byte for byte.
 * Where files are obtained, they are stored as archive-location.adoc decides.
 
-Plan card keys:: Phase A inventory cards 213-02 (inventory generator, #151;
-inventory from the refs manifest, #157), 213-03 (publication-page evidence
-probe, #153) and 213-01 (charter, #150). The deeper-archive card itself has no
-key yet. Needs a person with access to the archive.
+Plan card keys:: Phase A inventory cards (keys to be assigned). Needs a person
+with access to the archive.
+
+Supporting PRs:: #150 (charter), #151 (inventory generator), #153
+(publication-page evidence probe), #157 (inventory from the refs manifest).
 
 == 8. № 966: final disposition
 
@@ -185,6 +198,7 @@ Acceptance::
 * dispositions.yaml and inventory.yaml are updated and the generator
   reproduces inventory.yaml byte for byte.
 
-Plan card keys:: Phase A inventory cards 213-03 (publication-page evidence
-probe, #153; class b in the inventory, #174) and 213-02 (inventory generator,
-#151). The № 966 disposition card itself has no key yet.
+Plan card keys:: Phase A inventory cards (keys to be assigned).
+
+Supporting PRs:: #151 (inventory generator), #153 (publication-page evidence
+probe), #174 (class b in the inventory).
