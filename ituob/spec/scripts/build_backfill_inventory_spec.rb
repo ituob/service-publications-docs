@@ -35,14 +35,41 @@ end
 
 RSpec.describe BuildBackfillInventory do
   let(:root) { File.expand_path('../../..', __dir__) }
-  let(:inventory) { YAML.safe_load(described_class.build(root))['inventory'] }
+  let(:output) { described_class.build(root) }
+  let(:inventory) { YAML.safe_load(output).fetch('inventory') }
+  let(:entries) { inventory.to_h { |entry| [entry.fetch('number'), entry] } }
 
   it 'has 1343 entries with one class each and class a exactly the held set' do
     expect(inventory.map { |e| e['number'] }).to eq((1..1343).to_a)
     held = [669] + (955..965).to_a + (967..1343).to_a
     expect(held.size).to eq(389)
     expect(inventory.select { |e| e['class'] == 'a' }.map { |e| e['number'] }).to eq(held)
-    expect(inventory.reject { |e| e['class'] == 'a' }.map { |e| e['class'] }.uniq).to eq(['unresolved'])
+  end
+
+  it 'classifies the 387 refs issues outside the corpus as b, including the ZIP-only issue 777' do
+    refs_only = (567..668).to_a + (670..954).to_a
+    expect(inventory.select { |e| e['class'] == 'b' }.map { |e| e['number'] }).to eq(refs_only)
+    expect(entries[777]['evidence']).to include(
+      'T-SP-OB.777-2002-ZIP-E.zip', 'T-SP-OB.777-2002-ZIP-F.zip', 'T-SP-OB.777-2002-ZIP-S.zip'
+    )
+  end
+
+  it 'records the empty page for 966 and the dead link for corpus issue 1248' do
+    expect(entries[966]).to include('class' => 'c', 'evidence' => include('page with no documents'))
+    expect(entries[1248]).to include('class' => 'a', 'note' => 'dead link OAS-NC-S.pdf, otherwise complete')
+  end
+
+  it 'leaves issues 1–566 unresolved for the deeper archive' do
+    expect(entries.values_at(*(1..566))).to all(
+      include('class' => 'unresolved', 'route' => 'not in online catalog; deeper archive')
+    )
+  end
+
+  it 'identifies the refs snapshot commit in the inventory header' do
+    snapshot = JSON.parse(File.read(File.join(root, Backfill::RefsHoldings::OUTPUT_PATH)))
+    expect(output.lines.take_while { |line| line.start_with?('#') }).to include(
+      "# service-publications-refs commit: #{snapshot.fetch('refs_commit')}\n"
+    )
   end
 
   it 'is byte-identical on a rerun and matches the committed file' do
